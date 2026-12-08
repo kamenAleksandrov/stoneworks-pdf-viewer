@@ -33,18 +33,20 @@ Get the latest version from [Releases](../../releases/latest):
 
 ### Library
 
-- The library **stores links to your files, never copies of them**. Every entry remembers the file path and a fingerprint of its content (size plus a hash of the start and end of the file).
+- By default the library **stores links to your files, not copies of them**. Every entry remembers the file path and a fingerprint of its content (size plus a hash of the start and end of the file).
 - If a file is moved or renamed, the entry is marked **Missing**. It is re-linked, keeping progress and bookmarks, when:
   - you open or add the file from its new location,
   - a watched folder scan finds it,
   - you use **Search folder** or **Locate file…**.
 - **Libraries**: separate libraries, each with its own books and bookshelves. Switch with the title menu, or choose **All libraries** to filter and search across all of them.
-- **Bookshelves**: the start page shows your shelves (collections) mixed with the books that are on no shelf. Hold a book and drag it onto a shelf; hold a shelf to move it. A shelf's cover shows its first books' covers, or an image you choose.
-- Filters (Bookshelves / All / your collections / Reading / Not started / Finished / Missing): hold a chip and drag it to reorder.
-- Select several books to add them to a collection, move them to another library, mark them finished, or remove them.
+- **Bookshelves**: the start page shows your bookshelves mixed with the books that are on no shelf. Hold a book and drag it onto a shelf; hold a shelf to move it. A shelf's cover shows its first books' covers, or an image you choose.
+- Filters (Bookshelves / All / your bookshelves / Reading / Not started / Finished / Missing): hold a chip and drag it to reorder.
+- Select several books to put them on a bookshelf, move them to another library, mark them finished, or remove them.
 - Pinch (or Ctrl + mouse wheel) to change how many books fit in a row.
 - PC: drag PDFs or folders from Explorer into the window to add them (drop them on a shelf to put them there); while reading, dropped files open as tabs.
 - **Watched folders** (Settings): new PDFs are added and moved files are re-linked at startup.
+- **Keep PDFs in the app** (Settings, off by default): added PDFs are copied into the app's own storage, so books keep working when the originals are moved or deleted. Removing such a book deletes only the app's copy.
+- **Library packages**: export a library, a bookshelf, or selected books as one `.stoneworks.zip` file with the PDFs (optional) and their reading data: progress, bookmarks, bookshelves and covers. Save it, or share it on Android. **Import library package…** on another device adds the books. Books it already has get the newer progress and any new bookmarks.
 
 ## Running
 

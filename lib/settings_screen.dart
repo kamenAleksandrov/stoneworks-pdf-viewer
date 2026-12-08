@@ -8,6 +8,7 @@ import 'platform/windows_integration.dart';
 import 'settings.dart';
 import 'storage.dart';
 import 'widgets/display_settings.dart';
+import 'widgets/package_actions.dart';
 
 /// Scans watched folders: adds new PDFs and re-links moved ones.
 Future<(int, int)> scanWatchedFolders() async {
@@ -65,6 +66,46 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
+  Future<void> _setKeepCopies(bool on) async {
+    settings.update((s) => s.keepCopies = on);
+    if (!on) {
+      if (library.appCopiesSize().$2 > 0 && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Books already kept in the app stay there until you remove them.')),
+        );
+      }
+      return;
+    }
+    final linked = library.books.where((b) => !library.isAppCopy(b) && !b.missing).toList();
+    if (linked.isEmpty || !mounted) return;
+    final all = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Keep PDFs in the app'),
+        content: Text(
+          'Copy the ${linked.length} book${linked.length == 1 ? '' : 's'} already in the library too? '
+          'That uses about ${formatBytes(linked.fold(0, (n, b) => n + b.fileSize))} more space.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Only new ones')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Copy them too')),
+        ],
+      ),
+    );
+    if (all != true || !mounted) return;
+    var copied = 0;
+    await runBusy(context, 'Copying ${linked.length} PDFs…', () async {
+      for (final b in linked) {
+        if (await library.keepCopy(b)) copied++;
+      }
+    });
+    if (mounted) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Copied $copied PDF${copied == 1 ? '' : 's'} into the app')));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final head = Theme.of(context).textTheme.titleSmall?.copyWith(color: Theme.of(context).colorScheme.primary);
@@ -91,7 +132,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   padding: EdgeInsets.fromLTRB(16, 4, 16, 8),
                   child: Text(
                     'PDFs in these folders are added to the library automatically on start-up, '
-                    'and moved files are found again. Files are never copied.',
+                    'and moved files are found again.',
                   ),
                 ),
                 for (final f in settings.watchedFolders)
@@ -130,6 +171,47 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                     ],
                   ),
+                ),
+                const Divider(height: 32),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Text('Storage & sharing', style: head),
+                ),
+                ListenableBuilder(
+                  listenable: library,
+                  builder: (context, _) {
+                    final (bytes, count) = library.appCopiesSize();
+                    return SwitchListTile(
+                      secondary: const Icon(Icons.save_outlined),
+                      title: const Text('Keep PDFs in the app'),
+                      subtitle: Text(
+                        (settings.keepCopies
+                                ? 'Added PDFs are copied into the app’s storage, so books keep working '
+                                      'when the original files are moved or deleted.'
+                                : 'Off: the library only links to your PDFs where they are.') +
+                            (count > 0
+                                ? '\n$count book${count == 1 ? '' : 's'} kept in the app (${formatBytes(bytes)}).'
+                                : ''),
+                      ),
+                      value: settings.keepCopies,
+                      onChanged: _setKeepCopies,
+                    );
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.ios_share),
+                  title: const Text('Export library package…'),
+                  subtitle: const Text(
+                    'One file with the PDFs and their reading data (progress, bookmarks, bookshelves), '
+                    'to move to another device or share.',
+                  ),
+                  onTap: () => exportPackageFlow(context),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.download_outlined),
+                  title: const Text('Import library package…'),
+                  subtitle: const Text('Books you already have get the newer progress and any new bookmarks.'),
+                  onTap: () => importPackageFlow(context),
                 ),
                 if (Platform.isWindows) ...[
                   const Divider(height: 32),

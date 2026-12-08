@@ -414,6 +414,20 @@ class ReaderController extends ChangeNotifier {
   }
 
   /// Scrolls by a fraction of the screen (used for page-turn keys and taps).
+  /// Left/right keys: while zoomed wider than the window, scroll sideways
+  /// ([fraction] of the window width); at the edge, turn the page.
+  void sideways(double fraction) {
+    if (hScroll.hasClients && contentWidth > viewport.width + 1) {
+      final pos = hScroll.position;
+      final target = (pos.pixels + viewport.width * fraction).clamp(0.0, pos.maxScrollExtent);
+      if ((target - pos.pixels).abs() > 0.5) {
+        hScroll.animateTo(target, duration: const Duration(milliseconds: 150), curve: Curves.easeOut);
+        return;
+      }
+    }
+    goToPage(currentPage + (fraction > 0 ? 1 : -1), record: false);
+  }
+
   void scrollScreen(double fraction) {
     if (!vScroll.hasClients) return;
     // In fit-page mode, page keys and edge taps turn whole pages.

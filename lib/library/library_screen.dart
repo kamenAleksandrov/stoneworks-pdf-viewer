@@ -15,6 +15,7 @@ import '../tabs.dart';
 import '../thumbnails.dart';
 import 'file_drop.dart';
 import '../widgets/horizontal_scroller.dart';
+import '../widgets/package_actions.dart';
 import 'reorder_grid.dart';
 
 /// Filters: special ones are prefixed with ':', anything else is a collection id.
@@ -280,7 +281,12 @@ class _LibraryScreenState extends State<LibraryScreen> {
       context: context,
       builder: (context) => AlertDialog(
         title: Text('Remove ${books.length} book${books.length == 1 ? '' : 's'}?'),
-        content: const Text('They are removed from the library only; the PDF files are not deleted.'),
+        content: Text(
+          books.any(library.isAppCopy)
+              ? 'They are removed from the library. Copies kept in the app are deleted; '
+                    'your own PDF files are not.'
+              : 'They are removed from the library only; the PDF files are not deleted.',
+        ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
           FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Remove')),
@@ -315,7 +321,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
   }
 
   Future<void> _newCollection({Iterable<Book> books = const []}) async {
-    final name = await promptText(context, 'New collection', '', hint: 'e.g. Uni, Novels, Work');
+    final name = await promptText(context, 'New bookshelf', '', hint: 'e.g. Uni, Novels, Work');
     if (name == null || name.trim().isEmpty) return;
     final c = library.addCollection(name.trim(), libraryId: books.firstOrNull?.libraryId);
     if (books.isNotEmpty) library.putOnShelf(books, c);
@@ -369,9 +375,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                'Its ${_bookCount(books)} and $shelves bookshel${shelves == 1 ? 'f' : 'ves'} move to:',
-              ),
+              Text('Its ${_bookCount(books)} and $shelves bookshel${shelves == 1 ? 'f' : 'ves'} move to:'),
               DropdownButton<Library>(
                 value: target,
                 isExpanded: true,
@@ -679,10 +683,18 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 ),
               ListTile(
                 leading: const Icon(Icons.collections_bookmark_outlined),
-                title: const Text('Collections…'),
+                title: const Text('Bookshelves…'),
                 onTap: () {
                   Navigator.pop(context);
                   _editCollections([book]);
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.ios_share),
+                title: const Text('Export / share…'),
+                onTap: () {
+                  Navigator.pop(context);
+                  exportPackageFlow(context, books: [book], name: book.displayTitle);
                 },
               ),
               if (_shelf case final shelf? when book.collections.contains(shelf.id))
@@ -750,7 +762,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
               ListTile(
                 leading: Icon(Icons.remove_circle_outline, color: scheme.error),
                 title: Text('Remove from library', style: TextStyle(color: scheme.error)),
-                subtitle: const Text('The PDF file is not deleted'),
+                subtitle: Text(
+                  library.isAppCopy(book) ? 'The copy kept in the app is deleted' : 'The PDF file is not deleted',
+                ),
                 onTap: () {
                   Navigator.pop(context);
                   tabs.closeBook(book);
@@ -839,7 +853,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setState) => AlertDialog(
-          title: Text(books.length == 1 ? 'Collections' : 'Collections for ${books.length} books'),
+          title: Text(books.length == 1 ? 'Bookshelves' : 'Bookshelves for ${books.length} books'),
           content: SizedBox(
             width: 340,
             child: ListView(
@@ -872,9 +886,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   ),
                 ListTile(
                   leading: const Icon(Icons.add),
-                  title: const Text('New collection'),
+                  title: const Text('New bookshelf'),
                   onTap: () async {
-                    final name = await promptText(context, 'New collection', '', hint: 'e.g. Uni, Novels, Work');
+                    final name = await promptText(context, 'New bookshelf', '', hint: 'e.g. Uni, Novels, Work');
                     if (name != null && name.trim().isNotEmpty) {
                       setState(() {
                         final c = library.addCollection(name.trim(), libraryId: books.first.libraryId);
@@ -928,8 +942,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 onTap: () => Navigator.pop(context, 'mosaic'),
               ),
             ListTile(
+              leading: const Icon(Icons.ios_share),
+              title: const Text('Export / share…'),
+              subtitle: const Text('Its books with their reading data, as one file'),
+              onTap: () => Navigator.pop(context, 'export'),
+            ),
+            ListTile(
               leading: const Icon(Icons.delete_outline),
-              title: const Text('Delete collection'),
+              title: const Text('Delete bookshelf'),
               subtitle: const Text('Books stay in your library'),
               onTap: () => Navigator.pop(context, 'delete'),
             ),
@@ -941,8 +961,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
     switch (v) {
       case 'open':
         _openShelf(c);
+      case 'export':
+        final books = library.booksIn(c).toList();
+        if (books.isNotEmpty) await exportPackageFlow(context, books: books, name: c.name);
       case 'rename':
-        final name = await promptText(context, 'Rename collection', c.name);
+        final name = await promptText(context, 'Rename bookshelf', c.name);
         if (name != null && name.trim().isNotEmpty) {
           c.name = name.trim();
           library.changed();
@@ -1041,7 +1064,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   _hint(
                     context,
                     Icons.shelves,
-                    'Make a bookshelf with “+ Collection”, then hold a book and drag it onto the shelf. Hold a shelf to move it.',
+                    'Make a bookshelf with “+ Bookshelf”, then hold a book and drag it onto the shelf. Hold a shelf to move it.',
                   ),
                 Expanded(child: _content(context)),
               ],
@@ -1132,7 +1155,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
           onPressed: () => setState(() => _selected.addAll(_booksOnScreen().map((b) => b.id))),
         ),
         IconButton(
-          tooltip: 'Add to collection…',
+          tooltip: 'Add to bookshelf…',
           icon: const Icon(Icons.library_add_outlined),
           onPressed: none ? null : () => _editCollections(books).then((_) => _endSelection()),
         ),
@@ -1140,6 +1163,17 @@ class _LibraryScreenState extends State<LibraryScreen> {
           tooltip: 'Move to library…',
           icon: const Icon(Icons.drive_file_move_outline),
           onPressed: none ? null : () => _moveToLibrary(books),
+        ),
+        IconButton(
+          tooltip: 'Export / share…',
+          icon: const Icon(Icons.ios_share),
+          onPressed: none
+              ? null
+              : () => exportPackageFlow(
+                  context,
+                  books: books,
+                  name: books.length == 1 ? books.first.displayTitle : '${books.length} books',
+                ).then((_) => _endSelection()),
         ),
         if (shelf != null)
           IconButton(
@@ -1269,7 +1303,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
           child: Text(
             _shelf != null
                 ? 'Nothing on this shelf yet. Drag books onto it on the Bookshelves page, '
-                      'or select books and choose “Add to collection”.'
+                      'or select books and choose “Add to bookshelf”.'
                 : 'Nothing here.',
             textAlign: TextAlign.center,
           ),
@@ -1383,8 +1417,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
             padding: const EdgeInsets.only(right: 12, left: 4),
             child: ActionChip(
               avatar: const Icon(Icons.add, size: 18),
-              label: const Text('Collection'),
-              tooltip: 'New collection (bookshelf)',
+              label: const Text('Bookshelf'),
+              tooltip: 'New bookshelf',
               onPressed: () async {
                 final before = library.collections.length;
                 await _newCollection(books: _selectedBooks);
@@ -1713,7 +1747,10 @@ class _ShelfCover extends StatelessWidget {
     );
     const gap = SizedBox(width: 4, height: 4);
     if (shown.length == 1) {
-      return ClipRRect(borderRadius: BorderRadius.circular(4), child: _Cover(book: shown[0]));
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(4),
+        child: _Cover(book: shown[0]),
+      );
     }
     if (shown.length == 2) {
       return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [slot(0), gap, slot(1)]);

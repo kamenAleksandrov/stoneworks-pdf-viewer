@@ -35,6 +35,10 @@ class SettingsStore extends ChangeNotifier with WidgetsBindingObserver {
   bool showProgressBar = true;
   bool libraryGrid = true;
 
+  /// Copy added PDFs into the app's own storage instead of only linking to
+  /// them (off: the library never copies files).
+  bool keepCopies = false;
+
   /// Books per row in the library grid; 0 = as many as fit.
   int libraryColumns = 0;
 
@@ -84,6 +88,7 @@ class SettingsStore extends ChangeNotifier with WidgetsBindingObserver {
     fitPage = j['fitPage'] as bool? ?? fitPage;
     showProgressBar = j['showProgressBar'] as bool? ?? showProgressBar;
     libraryGrid = j['libraryGrid'] as bool? ?? libraryGrid;
+    keepCopies = j['keepCopies'] as bool? ?? keepCopies;
     libraryColumns = j['libraryColumns'] as int? ?? libraryColumns;
     filterOrder = ((j['filterOrder'] as List?) ?? []).cast<String>();
     pdfFileIcon = j['pdfFileIcon'] as String? ?? pdfFileIcon;
@@ -108,6 +113,7 @@ class SettingsStore extends ChangeNotifier with WidgetsBindingObserver {
     'keepImageColors': keepImageColors,
     'autoCrop': autoCrop,
     'libraryGrid': libraryGrid,
+    'keepCopies': keepCopies,
     'libraryColumns': libraryColumns,
     'filterOrder': filterOrder,
     'pdfFileIcon': pdfFileIcon,

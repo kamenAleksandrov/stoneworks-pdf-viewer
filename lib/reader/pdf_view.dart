@@ -31,6 +31,12 @@ class _PdfViewState extends State<PdfView> {
   Offset _pinchFocal = Offset.zero;
   Offset? _doubleTapPos;
 
+  // Mouse drag panning (desktop): the page follows the mouse, like a hand tool.
+  int? _panPointer;
+  Offset _panLast = Offset.zero;
+  double _panMoved = 0;
+  bool get _panning => _panPointer != null && _panMoved > kTouchSlop;
+
   @override
   void initState() {
     super.initState();
@@ -72,6 +78,14 @@ class _PdfViewState extends State<PdfView> {
     if (e.kind == PointerDeviceKind.mouse) {
       if (e.buttons & kBackMouseButton != 0) c.goBack();
       if (e.buttons & kForwardMouseButton != 0) c.goForward();
+      // Not on the scrollbars (right and bottom edges): they drag themselves.
+      final size = context.size ?? Size.infinite;
+      final onScrollbar = e.localPosition.dx > size.width - 16 || e.localPosition.dy > size.height - 16;
+      if (e.buttons & (kPrimaryMouseButton | kMiddleMouseButton) != 0 && !onScrollbar) {
+        _panPointer = e.pointer;
+        _panLast = e.position;
+        _panMoved = 0;
+      }
       return;
     }
     _pointers[e.pointer] = e.localPosition;
@@ -83,6 +97,18 @@ class _PdfViewState extends State<PdfView> {
   }
 
   void _onMove(PointerMoveEvent e) {
+    if (e.pointer == _panPointer) {
+      final d = e.position - _panLast;
+      _panLast = e.position;
+      final wasPanning = _panning;
+      _panMoved += d.distance;
+      if (_panning) {
+        _scrollBy(c.hScroll, -d.dx);
+        _scrollBy(c.vScroll, -d.dy);
+        if (!wasPanning) setState(() {}); // grabbing cursor
+      }
+      return;
+    }
     if (!_pointers.containsKey(e.pointer)) return;
     _pointers[e.pointer] = e.localPosition;
     if (_pinchStartDist != null && _pointers.length >= 2) {
@@ -95,6 +121,12 @@ class _PdfViewState extends State<PdfView> {
   }
 
   void _onUp(PointerEvent e) {
+    if (e.pointer == _panPointer) {
+      final wasPanning = _panning;
+      _panPointer = null;
+      if (wasPanning) setState(() {});
+      return;
+    }
     _pointers.remove(e.pointer);
     if (_pinchStartDist != null && _pointers.length < 2) {
       final scale = _pinchScale;
@@ -105,6 +137,13 @@ class _PdfViewState extends State<PdfView> {
       });
       if ((scale - 1).abs() > 0.01) c.zoomBy(scale, focal: focal);
     }
+  }
+
+  static void _scrollBy(ScrollController s, double delta) {
+    if (!s.hasClients || delta == 0) return;
+    final pos = s.position;
+    final to = (pos.pixels + delta).clamp(pos.minScrollExtent, pos.maxScrollExtent);
+    if (to != pos.pixels) pos.jumpTo(to);
   }
 
   void _onCtrlWheel(PointerSignalEvent e) {
@@ -215,28 +254,36 @@ class _PdfViewState extends State<PdfView> {
               });
               if ((scale - 1).abs() > 0.01) c.zoomBy(scale, focal: _pinchFocal);
             },
-            child: GestureDetector(
-              behavior: HitTestBehavior.translucent,
-              onTapUp: _onTapUp,
-              onDoubleTapDown: (d) => _doubleTapPos = d.localPosition,
-              onDoubleTap: _onDoubleTap,
-              child: ClipRect(
-                child: Transform(
-                  transform: transform,
-                  child: ScrollConfiguration(
-                    behavior: scrollBehavior,
-                    child: Scrollbar(
-                      controller: c.vScroll,
-                      interactive: true,
-                      thickness: 8,
-                      notificationPredicate: (n) => n.depth == 1 && n.metrics.axis == Axis.vertical,
+            child: MouseRegion(
+              cursor: _panning ? SystemMouseCursors.grabbing : MouseCursor.defer,
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onTapUp: _onTapUp,
+                onDoubleTapDown: (d) => _doubleTapPos = d.localPosition,
+                onDoubleTap: _onDoubleTap,
+                child: ClipRect(
+                  child: Transform(
+                    transform: transform,
+                    child: ScrollConfiguration(
+                      behavior: scrollBehavior,
                       child: Scrollbar(
-                        controller: c.hScroll,
-                        notificationPredicate: (n) => n.depth == 0 && n.metrics.axis == Axis.horizontal,
-                        child: SingleChildScrollView(
+                        controller: c.vScroll,
+                        interactive: true,
+                        thickness: 8,
+                        notificationPredicate: (n) => n.depth == 1 && n.metrics.axis == Axis.vertical,
+                        child: Scrollbar(
                           controller: c.hScroll,
-                          scrollDirection: Axis.horizontal,
-                          child: SizedBox(width: c.contentWidth, height: box.maxHeight, child: list),
+                          // Zoomed wider than the window: keep the sideways bar
+                          // visible so it's clear the page can be moved.
+                          thumbVisibility: c.contentWidth > box.maxWidth + 1,
+                          interactive: true,
+                          thickness: 8,
+                          notificationPredicate: (n) => n.depth == 0 && n.metrics.axis == Axis.horizontal,
+                          child: SingleChildScrollView(
+                            controller: c.hScroll,
+                            scrollDirection: Axis.horizontal,
+                            child: SizedBox(width: c.contentWidth, height: box.maxHeight, child: list),
+                          ),
                         ),
                       ),
                     ),

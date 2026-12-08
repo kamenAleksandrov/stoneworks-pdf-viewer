@@ -282,7 +282,59 @@ class LibraryStore extends ChangeNotifier {
     );
     books.add(book);
     changed();
+    if (settings.keepCopies) await keepCopy(book);
     return book;
+  }
+
+  // ---- PDFs kept in the app ----
+
+  /// Where PDFs kept in the app live: one folder per book, holding the file
+  /// under its own name (so re-linking keeps the title).
+  Directory get copiesDir => Directory(p.join(appDataDir.path, 'books'));
+
+  /// [b]'s file is a copy kept in the app.
+  bool isAppCopy(Book b) => p.isWithin(_norm(copiesDir.path), _norm(b.path));
+
+  /// Copies [b]'s PDF into the app and points the book at the copy.
+  /// Returns false if it already is a copy or the file can't be read.
+  Future<bool> keepCopy(Book b) async {
+    if (isAppCopy(b) || !File(b.path).existsSync()) return false;
+    final dir = Directory(p.join(copiesDir.path, b.id));
+    final dest = p.join(dir.path, p.basename(b.path));
+    try {
+      await dir.create(recursive: true);
+      await File(b.path).copy('$dest.part');
+      await File('$dest.part').rename(dest);
+    } catch (_) {
+      try {
+        dir.deleteSync(recursive: true);
+      } catch (_) {}
+      return false;
+    }
+    b
+      ..path = dest
+      ..missing = false;
+    changed();
+    return true;
+  }
+
+  /// Total size in bytes of the PDFs kept in the app, and how many there are.
+  (int, int) appCopiesSize() {
+    var bytes = 0, count = 0;
+    for (final b in books.where(isAppCopy)) {
+      try {
+        bytes += File(b.path).lengthSync();
+        count++;
+      } catch (_) {}
+    }
+    return (bytes, count);
+  }
+
+  void _deleteAppCopy(Book b) {
+    if (!isAppCopy(b)) return;
+    try {
+      File(b.path).parent.deleteSync(recursive: true);
+    } catch (_) {}
   }
 
   void _relink(Book b, String path, String hash, int size) {
@@ -317,8 +369,11 @@ class LibraryStore extends ChangeNotifier {
     return (books.length - before, relinked);
   }
 
+  /// Takes [book] out of the library. Its PDF is deleted only if it is a
+  /// copy kept in the app ([isAppCopy]).
   void remove(Book book) {
     keepShelfSlots(() => books.remove(book));
+    _deleteAppCopy(book);
     ignored.add(book.fingerprint);
     changed();
   }
@@ -354,20 +409,14 @@ class LibraryStore extends ChangeNotifier {
   /// The Bookshelves page of library [libraryId] (null: every library, one
   /// after the other): books on no shelf, with the shelves mixed in at their
   /// slots ([Collection.position]; shelves without one go first).
-  List<Object> shelfPage({
-    String? libraryId,
-    bool Function(Book)? bookFilter,
-    bool Function(Collection)? shelfFilter,
-  }) {
+  List<Object> shelfPage({String? libraryId, bool Function(Book)? bookFilter, bool Function(Collection)? shelfFilter}) {
     if (libraryId == null) {
       return [
         for (final l in libraries) ...shelfPage(libraryId: l.id, bookFilter: bookFilter, shelfFilter: shelfFilter),
       ];
     }
     final out = <Object>[
-      ...sorted(
-        books.where((b) => b.libraryId == libraryId && b.collections.isEmpty && (bookFilter?.call(b) ?? true)),
-      ),
+      ...sorted(books.where((b) => b.libraryId == libraryId && b.collections.isEmpty && (bookFilter?.call(b) ?? true))),
     ];
     final shelves = [
       for (final c in collections)

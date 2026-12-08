@@ -5,6 +5,7 @@
 list(APPEND FLUTTER_PLUGIN_LIST
   desktop_drop
   permission_handler_windows
+  share_plus
   url_launcher_windows
 )
 
