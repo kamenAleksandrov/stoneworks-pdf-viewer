@@ -12,7 +12,8 @@ import 'package:pdfrx/pdfrx.dart';
 
 pdfium_bindings.PDFium? _pdfium;
 
-pdfium_bindings.PDFium _lib(String? explicitPath) {
+/// PDFium bindings for use on pdfrx's worker isolate only.
+pdfium_bindings.PDFium pdfiumLib(String? explicitPath) {
   return _pdfium ??= pdfium_bindings.PDFium(
     DynamicLibrary.open(explicitPath ?? (Platform.isWindows ? 'pdfium.dll' : 'libpdfium.so')),
   );
@@ -32,7 +33,7 @@ Future<List<Rect>> loadImageRegions(PdfDocument document, int nativeDoc, int pag
 }
 
 List<double> _worker(_Req req) {
-  final pdf = _lib(req.libPath);
+  final pdf = pdfiumLib(req.libPath);
   final page = pdf.FPDF_LoadPage(Pointer.fromAddress(req.doc), req.pageIndex);
   if (page.address == 0) return const [];
   final out = <double>[];

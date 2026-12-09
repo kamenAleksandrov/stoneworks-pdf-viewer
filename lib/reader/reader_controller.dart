@@ -708,6 +708,39 @@ class ReaderController extends ChangeNotifier {
 
   void clearSearch() => search('');
 
+  /// Opens a result of the library-wide search: searches this document for
+  /// [q] and shows occurrence [nth] on [page] (or the page itself if the
+  /// reader's text finds it differently).
+  Future<void> showSearchResult(String q, int page, int nth, {bool record = true}) async {
+    // Wait for the document and the first layout (a freshly opened tab).
+    for (var i = 0; i < 300; i++) {
+      if (_disposed || error != null) return;
+      if (doc != null && _initialJumpDone && _pendingJump == null && vScroll.hasClients) break;
+      await Future.delayed(const Duration(milliseconds: 16));
+    }
+    if (_disposed || doc == null) return;
+    page = page.clamp(0, pageCount - 1);
+    // Go to the page right away; the exact spot follows once found.
+    if (currentPage != page) goToPage(page, record: record);
+    record = false;
+    if (q.trim() != query) {
+      // ignore: unawaited_futures
+      search(q);
+    }
+    final gen = _searchGen;
+    // Wait until the search has passed the page.
+    while (!_disposed && gen == _searchGen && searching && searchedPages <= page) {
+      await Future.delayed(const Duration(milliseconds: 30));
+    }
+    if (_disposed || gen != _searchGen) return;
+    final onPage = hitsByPage[page];
+    if (onPage != null && onPage.isNotEmpty) {
+      showHit(onPage[nth.clamp(0, onPage.length - 1)], record: record);
+    } else {
+      goToPage(page, record: record);
+    }
+  }
+
   void showHit(int index, {bool record = false}) {
     if (index < 0 || index >= hits.length) return;
     hitIndex = index;

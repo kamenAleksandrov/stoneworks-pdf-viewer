@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:pdfrx/pdfrx.dart';
 
+import '../library/library_search_screen.dart';
 import '../library_store.dart';
 import '../models.dart';
 import '../settings.dart';
@@ -53,7 +54,12 @@ class ReaderScreenState extends State<ReaderScreen> with SingleTickerProviderSta
   }
 
   void _changed() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    // A search started from elsewhere (the library-wide search): show it.
+    if (!_searchFocus.hasFocus && c.query.isNotEmpty && _searchText.text.trim() != c.query) {
+      _searchText.text = c.query;
+    }
+    setState(() {});
   }
 
   /// Keyboard shortcuts are handled globally (not through focus) so they keep
@@ -817,6 +823,17 @@ class _SearchTab extends StatelessWidget {
               }
               focus.requestFocus();
             },
+          ),
+        ),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: TextButton.icon(
+              icon: const Icon(Icons.manage_search, size: 18),
+              label: const Text('Search all books'),
+              onPressed: () => LibrarySearchScreen.open(context, query: text.text),
+            ),
           ),
         ),
         if (c.query.isNotEmpty)

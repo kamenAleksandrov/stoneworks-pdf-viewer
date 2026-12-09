@@ -8,6 +8,7 @@ import 'package:pdfrx/pdfrx.dart';
 
 import 'file_access.dart';
 import 'home_shell.dart';
+import 'library_search.dart';
 import 'library_store.dart';
 import 'platform/external_open.dart';
 import 'platform/windows_integration.dart';
@@ -62,6 +63,8 @@ Future<void> main(List<String> args) async {
   if (library.canCheckFiles && settings.watchedFolders.isNotEmpty) {
     unawaited(scanWatchedFolders());
   }
+  // Read books' text for searching, if the user turned that on.
+  librarySearch.attach();
 }
 
 Future<String?> _askPassword(String title) async {

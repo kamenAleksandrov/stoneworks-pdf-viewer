@@ -39,6 +39,13 @@ class SettingsStore extends ChangeNotifier with WidgetsBindingObserver {
   /// them (off: the library never copies files).
   bool keepCopies = false;
 
+  /// Read new books' text in the background so searching inside all books
+  /// is instant.
+  bool prepareSearch = false;
+
+  /// Last version of the first-start setup questions the user has seen.
+  int setupVersion = 0;
+
   /// Books per row in the library grid; 0 = as many as fit.
   int libraryColumns = 0;
 
@@ -89,6 +96,8 @@ class SettingsStore extends ChangeNotifier with WidgetsBindingObserver {
     showProgressBar = j['showProgressBar'] as bool? ?? showProgressBar;
     libraryGrid = j['libraryGrid'] as bool? ?? libraryGrid;
     keepCopies = j['keepCopies'] as bool? ?? keepCopies;
+    prepareSearch = j['prepareSearch'] as bool? ?? prepareSearch;
+    setupVersion = j['setupVersion'] as int? ?? setupVersion;
     libraryColumns = j['libraryColumns'] as int? ?? libraryColumns;
     filterOrder = ((j['filterOrder'] as List?) ?? []).cast<String>();
     pdfFileIcon = j['pdfFileIcon'] as String? ?? pdfFileIcon;
@@ -114,6 +123,8 @@ class SettingsStore extends ChangeNotifier with WidgetsBindingObserver {
     'autoCrop': autoCrop,
     'libraryGrid': libraryGrid,
     'keepCopies': keepCopies,
+    'prepareSearch': prepareSearch,
+    'setupVersion': setupVersion,
     'libraryColumns': libraryColumns,
     'filterOrder': filterOrder,
     'pdfFileIcon': pdfFileIcon,

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import 'file_access.dart';
+import 'library_search.dart';
 import 'library_store.dart';
 import 'platform/windows_integration.dart';
 import 'settings.dart';
@@ -213,6 +214,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   subtitle: const Text('Books you already have get the newer progress and any new bookmarks.'),
                   onTap: () => importPackageFlow(context),
                 ),
+                const _SearchIndexTile(),
                 if (Platform.isWindows) ...[
                   const Divider(height: 32),
                   Padding(
@@ -293,6 +295,95 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Size of the saved text of books (for searching inside all books), with a
+/// button to delete it.
+class _SearchIndexTile extends StatefulWidget {
+  const _SearchIndexTile();
+
+  @override
+  State<_SearchIndexTile> createState() => _SearchIndexTileState();
+}
+
+class _SearchIndexTileState extends State<_SearchIndexTile> {
+  int? _bytes;
+  bool _wasPreparing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    librarySearch.addListener(_changed);
+    _measure();
+  }
+
+  @override
+  void dispose() {
+    librarySearch.removeListener(_changed);
+    super.dispose();
+  }
+
+  void _changed() {
+    if (!mounted) return;
+    final preparing = librarySearch.preparing != null;
+    if (_wasPreparing != preparing || preparing) _measure();
+    _wasPreparing = preparing;
+    setState(() {});
+  }
+
+  Future<void> _measure() async {
+    await librarySearch.prune();
+    final b = await librarySearch.indexSize();
+    if (mounted) setState(() => _bytes = b);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final b = _bytes;
+    final prep = librarySearch.preparing;
+    return Column(
+      children: [
+        SwitchListTile(
+          secondary: const Icon(Icons.manage_search),
+          title: const Text('Prepare books for searching'),
+          subtitle: Text(
+            prep != null
+                ? 'Reading “${prep.displayTitle}” · ${librarySearch.preparingLeft} book'
+                      '${librarySearch.preparingLeft == 1 ? '' : 's'} to go'
+                : 'Reads new books’ text in the background while the app is open, so searching inside '
+                      'all books is instant. Off: books are read when you first search.',
+          ),
+          value: settings.prepareSearch,
+          onChanged: (on) {
+            settings.update((s) => s.prepareSearch = on);
+            on ? librarySearch.scheduleBackground(delay: Duration.zero) : librarySearch.stopBackground();
+          },
+        ),
+        _indexTile(b),
+      ],
+    );
+  }
+
+  Widget _indexTile(int? b) {
+    return ListTile(
+      leading: const Icon(Icons.inventory_2_outlined),
+      title: const Text('Search index'),
+      subtitle: Text(
+        'Text of the books, saved so searching inside all books is quick'
+        '${b == null ? '' : b == 0 ? ' (empty).' : ': ${formatBytes(b)}.'}',
+      ),
+      trailing: b == null || b == 0
+          ? null
+          : OutlinedButton(
+              onPressed: () async {
+                await librarySearch.clearIndex();
+                librarySearch.clear();
+                _measure();
+              },
+              child: const Text('Clear'),
+            ),
     );
   }
 }

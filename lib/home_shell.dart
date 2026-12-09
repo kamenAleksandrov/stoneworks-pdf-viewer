@@ -11,6 +11,7 @@ import 'library_store.dart';
 import 'reader/reader_screen.dart';
 import 'settings.dart';
 import 'tabs.dart';
+import 'widgets/setup_prompt.dart';
 
 /// Library + open documents as tabs (like a browser).
 class HomeShell extends StatefulWidget {
@@ -27,6 +28,9 @@ class _HomeShellState extends State<HomeShell> {
     tabs.addListener(_changed);
     immersive.addListener(_immersiveChanged);
     HardwareKeyboard.instance.addHandler(_onKey);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) showSetupPromptIfNeeded(context);
+    });
   }
 
   static final _keys = <ShortcutActivator, VoidCallback>{

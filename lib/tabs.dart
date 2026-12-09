@@ -43,6 +43,25 @@ class TabsController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Opens [book] at occurrence [nth] of [query] on [page] (0-based), with
+  /// the reader's search set to [query].
+  void openAtSearchHit(Book book, String query, int page, int nth) {
+    final existing = tabs.indexWhere((t) => t.book.id == book.id);
+    final before = ViewPos(book.lastPage, book.pageOffset);
+    if (existing < 0) {
+      // Start the new tab on that page rather than at the old position;
+      // Back returns to where the book was being read.
+      book
+        ..lastPage = page
+        ..pageOffset = 0;
+    }
+    open(book);
+    final c = current;
+    if (c == null) return;
+    if (existing < 0 && before.page != page) c.backStack.add(before);
+    c.showSearchResult(query, page, nth, record: existing >= 0);
+  }
+
   void activate(int index) {
     active = index.clamp(-1, tabs.length - 1);
     notifyListeners();

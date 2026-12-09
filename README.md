@@ -26,7 +26,7 @@ Get the latest version from [Releases](../../releases/latest):
 | Collapsible chapter tree | Contents panel with expand/collapse; the current chapter is highlighted. |
 | Internal hyperlinks | Links jump inside the document; web links open in the browser. |
 | Back / forward navigation | Every jump (link, chapter, bookmark, search, go-to-page) is recorded. Alt+←/→, Backspace, mouse back/forward buttons, or the Android back gesture. |
-| Full-text search | Results list with context, highlights on the page, next/previous. |
+| Full-text search | Results list with context, highlights on the page, next/previous. **Search all books** looks through every book in the library at once. |
 | Reading progress | The exact scroll position is saved per book and restored on open. |
 | Bookmarks | Per-book bookmarks you can rename, shown as a ribbon on the page. |
 | Multiple tabs | Like a browser. Open tabs come back when you restart the app. |
@@ -46,6 +46,8 @@ Get the latest version from [Releases](../../releases/latest):
 - PC: drag PDFs or folders from Explorer into the window to add them (drop them on a shelf to put them there); while reading, dropped files open as tabs.
 - **Watched folders** (Settings): new PDFs are added and moved files are re-linked at startup.
 - **Keep PDFs in the app** (Settings, off by default): added PDFs are copied into the app's own storage, so books keep working when the originals are moved or deleted. Removing such a book deletes only the app's copy.
+- **Search inside books**: the 🔍 button with lines in the library toolbar (or **Search all books** in a book's Search tab) finds a word or phrase in every book, grouped by book with the page and context; tap a match to open the book right there. Each book's text is read once and kept, compressed, in the app's data folder, so later searches are instant. With **Prepare books for searching** on (Settings), new books are read in the background while the app is open. Big jobs ask first, can be stopped, and books over 5000 pages are skipped. **Settings → Search index** shows the space used and can clear it.
+- On first start (and after an update that adds new options) the app asks whether to turn on search preparation and **Keep PDFs in the app**.
 - **Library packages**: export a library, a bookshelf, or selected books as one `.stoneworks.zip` file with the PDFs (optional) and their reading data: progress, bookmarks, bookshelves and covers. Save it, or share it on Android. **Import library package…** on another device adds the books. Books it already has get the newer progress and any new bookmarks.
 
 ## Running
@@ -83,6 +85,7 @@ On touch screens: pinch to zoom, double-tap to zoom, tap the left or right edge 
 - `lib/library_store.dart`: library, fingerprints, import, re-linking
 - `lib/pdf/page_render.dart`: rendering, recoloring, margin detection
 - `lib/pdf/image_regions.dart`: image positions read from PDFium on its worker thread
+- `lib/library_search.dart`, `lib/pdf/page_text.dart`: search inside all books and its text index
 - `lib/reader/reader_controller.dart`: layout, zoom, history, search, bookmarks, progress
 - `lib/reader/pdf_view.dart`: the scrolling page view, links and highlights
 - `lib/library/library_screen.dart`, `lib/reader/reader_screen.dart`: UI

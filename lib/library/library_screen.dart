@@ -14,6 +14,7 @@ import '../settings_screen.dart';
 import '../tabs.dart';
 import '../thumbnails.dart';
 import 'file_drop.dart';
+import 'library_search_screen.dart';
 import '../widgets/horizontal_scroller.dart';
 import '../widgets/package_actions.dart';
 import 'reorder_grid.dart';
@@ -1105,6 +1106,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
             _searching = !_searching;
             _query = '';
           }),
+        ),
+        IconButton(
+          tooltip: 'Search inside books',
+          icon: const Icon(Icons.manage_search),
+          onPressed: () => LibrarySearchScreen.open(context, query: _searching ? _query : ''),
         ),
         PopupMenuButton<String>(
           tooltip: 'Sort',
