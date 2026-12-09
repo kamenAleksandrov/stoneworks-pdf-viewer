@@ -1078,6 +1078,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
   PreferredSizeWidget _appBar(BuildContext context) {
     final shelf = _shelf;
+    // Phones: fewer buttons, the rest in a menu, so the title has room.
+    final narrow = MediaQuery.sizeOf(context).width < 600;
     return AppBar(
       leading: shelf != null
           ? IconButton(
@@ -1107,41 +1109,103 @@ class _LibraryScreenState extends State<LibraryScreen> {
             _query = '';
           }),
         ),
-        IconButton(
-          tooltip: 'Search inside books',
-          icon: const Icon(Icons.manage_search),
-          onPressed: () => LibrarySearchScreen.open(context, query: _searching ? _query : ''),
-        ),
-        PopupMenuButton<String>(
-          tooltip: 'Sort',
-          icon: const Icon(Icons.sort),
-          initialValue: settings.sort,
-          onSelected: (v) => settings.update((s) => s.sort = v),
-          itemBuilder: (_) => const [
-            PopupMenuItem(value: 'custom', child: Text('My order (hold a book to move it)')),
-            PopupMenuItem(value: 'recent', child: Text('Recently read')),
-            PopupMenuItem(value: 'added', child: Text('Recently added')),
-            PopupMenuItem(value: 'title', child: Text('Title')),
-            PopupMenuItem(value: 'progress', child: Text('Progress')),
-          ],
-        ),
-        IconButton(
-          tooltip: settings.libraryGrid ? 'List view' : 'Covers view',
-          icon: Icon(settings.libraryGrid ? Icons.view_list : Icons.grid_view),
-          onPressed: () => settings.update((s) => s.libraryGrid = !s.libraryGrid),
-        ),
-        IconButton(
-          tooltip: 'Select books',
-          icon: const Icon(Icons.checklist),
-          onPressed: () => setState(() => _selectMode = true),
-        ),
-        IconButton(
-          tooltip: 'Settings',
-          icon: const Icon(Icons.settings_outlined),
-          onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsScreen())),
-        ),
+        if (narrow) ...[
+          _viewToggle(),
+          PopupMenuButton<String>(
+            tooltip: 'More',
+            onSelected: (v) => switch (v) {
+              'inside' => _searchInside(),
+              'sort' => _sortSheet(),
+              'select' => setState(() => _selectMode = true),
+              _ => _openSettings(),
+            },
+            itemBuilder: (_) => [
+              const PopupMenuItem(
+                value: 'inside',
+                child: ListTile(leading: Icon(Icons.manage_search), title: Text('Search inside books')),
+              ),
+              PopupMenuItem(
+                value: 'sort',
+                child: ListTile(
+                  leading: const Icon(Icons.sort),
+                  title: const Text('Sort'),
+                  subtitle: Text(_sortLabels[settings.sort] ?? ''),
+                ),
+              ),
+              const PopupMenuItem(
+                value: 'select',
+                child: ListTile(leading: Icon(Icons.checklist), title: Text('Select books')),
+              ),
+              const PopupMenuItem(
+                value: 'settings',
+                child: ListTile(leading: Icon(Icons.settings_outlined), title: Text('Settings')),
+              ),
+            ],
+          ),
+        ] else ...[
+          IconButton(
+            tooltip: 'Search inside books',
+            icon: const Icon(Icons.manage_search),
+            onPressed: _searchInside,
+          ),
+          PopupMenuButton<String>(
+            tooltip: 'Sort',
+            icon: const Icon(Icons.sort),
+            initialValue: settings.sort,
+            onSelected: (v) => settings.update((s) => s.sort = v),
+            itemBuilder: (_) => [
+              for (final e in _sortLabels.entries) PopupMenuItem(value: e.key, child: Text(e.value)),
+            ],
+          ),
+          _viewToggle(),
+          IconButton(
+            tooltip: 'Select books',
+            icon: const Icon(Icons.checklist),
+            onPressed: () => setState(() => _selectMode = true),
+          ),
+          IconButton(tooltip: 'Settings', icon: const Icon(Icons.settings_outlined), onPressed: _openSettings),
+        ],
       ],
     );
+  }
+
+  static const _sortLabels = {
+    'custom': 'My order (hold a book to move it)',
+    'recent': 'Recently read',
+    'added': 'Recently added',
+    'title': 'Title',
+    'progress': 'Progress',
+  };
+
+  Widget _viewToggle() => IconButton(
+    tooltip: settings.libraryGrid ? 'List view' : 'Covers view',
+    icon: Icon(settings.libraryGrid ? Icons.view_list : Icons.grid_view),
+    onPressed: () => settings.update((s) => s.libraryGrid = !s.libraryGrid),
+  );
+
+  void _searchInside() => LibrarySearchScreen.open(context, query: _searching ? _query : '');
+
+  void _openSettings() => Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsScreen()));
+
+  Future<void> _sortSheet() async {
+    final v = await showModalBottomSheet<String>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const ListTile(title: Text('Sort by')),
+            for (final e in _sortLabels.entries)
+              ListTile(
+                leading: Icon(settings.sort == e.key ? Icons.check : null),
+                title: Text(e.value),
+                onTap: () => Navigator.pop(context, e.key),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (v != null) settings.update((s) => s.sort = v);
   }
 
   /// Books on screen right now (what "Select all" selects).
