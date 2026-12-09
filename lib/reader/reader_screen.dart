@@ -168,8 +168,11 @@ class ReaderScreenState extends State<ReaderScreen> with SingleTickerProviderSta
     const SingleActivator(LogicalKeyboardKey.backspace, shift: true): c.goForward,
     const SingleActivator(LogicalKeyboardKey.home): () => c.goToPage(0),
     const SingleActivator(LogicalKeyboardKey.end): () => c.goToPage(c.pageCount - 1),
+    const SingleActivator(LogicalKeyboardKey.keyC, control: true): c.copySelection,
     const SingleActivator(LogicalKeyboardKey.escape): () {
-      if (c.query.isNotEmpty) {
+      if (!c.selection.isEmpty) {
+        c.selection.clear();
+      } else if (c.query.isNotEmpty) {
         _searchText.clear();
         c.clearSearch();
       } else if (immersive.value) {

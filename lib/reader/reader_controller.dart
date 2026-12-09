@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:pdfrx/pdfrx.dart';
 
 import '../library_store.dart';
@@ -11,6 +12,7 @@ import '../pdf/image_regions.dart';
 import '../pdf/page_render.dart';
 import '../settings.dart';
 import '../thumbnails.dart';
+import 'text_selection.dart';
 
 /// A position in the document: page index + fraction of the page scrolled.
 enum FitMode { width, page, custom }
@@ -504,6 +506,30 @@ class ReaderController extends ChangeNotifier {
     return Rect.fromLTRB(rr.left / p.width, rr.top / p.height, rr.right / p.width, rr.bottom / p.height);
   }
 
+  // ---- Text selection --------------------------------------------------------
+
+  late final selection = MouseTextSelection((page) async => textFor(page));
+
+  /// The spot on a page under [local] (viewport coords).
+  PagePoint? pagePointAt(Offset local) {
+    final d = doc;
+    if (d == null || _offsets.isEmpty || !vScroll.hasClients) return null;
+    final y = vScroll.offset + local.dy;
+    final x = (hScroll.hasClients ? hScroll.offset : 0.0) + local.dx;
+    final i = pageAt(y);
+    final w = pageWidthOf(i);
+    final crop = cropFor(i);
+    final page = d.pages[i];
+    final nx = crop.left + (x - (contentWidth - w) / 2) / w * crop.width;
+    final ny = crop.top + (y - _offsets[i]) / math.max(1, _heights[i]) * crop.height;
+    return (page: i, point: Offset(nx * page.width, ny * page.height).toPdfPoint(page: page));
+  }
+
+  Future<void> copySelection() async {
+    final text = await selection.text();
+    if (text.isNotEmpty) await Clipboard.setData(ClipboardData(text: text));
+  }
+
   // ---- Rendering -----------------------------------------------------------
 
   /// Last rendered bitmap of recently shown pages. A page that is rebuilt
@@ -791,6 +817,7 @@ class ReaderController extends ChangeNotifier {
       im.dispose();
     }
     _previews.clear();
+    selection.dispose();
     _searchGen++;
     _cropGen++;
     settings.removeListener(_onSettings);

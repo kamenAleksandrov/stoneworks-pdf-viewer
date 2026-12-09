@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -9,6 +10,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../settings.dart';
 import 'reader_controller.dart';
+import 'text_selection.dart';
 
 /// Continuous vertical page view with zoom, links, search highlights.
 class PdfView extends StatefulWidget {
@@ -31,11 +33,21 @@ class _PdfViewState extends State<PdfView> {
   Offset _pinchFocal = Offset.zero;
   Offset? _doubleTapPos;
 
-  // Mouse drag panning (desktop): the page follows the mouse, like a hand tool.
+  // Middle mouse drag (desktop): the page follows the mouse, like a hand tool.
   int? _panPointer;
   Offset _panLast = Offset.zero;
   double _panMoved = 0;
   bool get _panning => _panPointer != null && _panMoved > kTouchSlop;
+
+  // Left mouse drag (desktop): selects text.
+  int? _selectPointer;
+  PagePoint? _selectFrom;
+  Offset _selectStart = Offset.zero;
+  Offset _selectPos = Offset.zero;
+  bool _selecting = false;
+  Timer? _autoScroll;
+  PointerDeviceKind? _doubleTapKind;
+  bool _overText = false;
 
   @override
   void initState() {
@@ -50,11 +62,13 @@ class _PdfViewState extends State<PdfView> {
     if (old.controller != widget.controller) {
       old.controller.removeListener(_changed);
       widget.controller.addListener(_changed);
+      _endSelecting();
     }
   }
 
   @override
   void dispose() {
+    _autoScroll?.cancel();
     c.removeListener(_changed);
     settings.removeListener(_changed);
     super.dispose();
@@ -81,7 +95,18 @@ class _PdfViewState extends State<PdfView> {
       // Not on the scrollbars (right and bottom edges): they drag themselves.
       final size = context.size ?? Size.infinite;
       final onScrollbar = e.localPosition.dx > size.width - 16 || e.localPosition.dy > size.height - 16;
-      if (e.buttons & (kPrimaryMouseButton | kMiddleMouseButton) != 0 && !onScrollbar) {
+      if (onScrollbar) return;
+      if (e.buttons == kSecondaryMouseButton) {
+        _showCopyMenu(e.position);
+      } else if (e.buttons == kPrimaryMouseButton) {
+        // Take the focus from the search box, so Ctrl+C copies from the page.
+        Focus.maybeOf(context)?.requestFocus();
+        c.selection.clear();
+        _selectPointer = e.pointer;
+        _selectFrom = c.pagePointAt(e.localPosition);
+        _selectStart = _selectPos = e.localPosition;
+        _selecting = false;
+      } else if (e.buttons == kMiddleMouseButton) {
         _panPointer = e.pointer;
         _panLast = e.position;
         _panMoved = 0;
@@ -109,6 +134,15 @@ class _PdfViewState extends State<PdfView> {
       }
       return;
     }
+    if (e.pointer == _selectPointer) {
+      _selectPos = e.localPosition;
+      if (!_selecting && (_selectPos - _selectStart).distance > 3) {
+        _selecting = true;
+        _autoScroll = Timer.periodic(const Duration(milliseconds: 16), (_) => _scrollWhileSelecting());
+      }
+      if (_selecting) _updateSelection();
+      return;
+    }
     if (!_pointers.containsKey(e.pointer)) return;
     _pointers[e.pointer] = e.localPosition;
     if (_pinchStartDist != null && _pointers.length >= 2) {
@@ -127,6 +161,10 @@ class _PdfViewState extends State<PdfView> {
       if (wasPanning) setState(() {});
       return;
     }
+    if (e.pointer == _selectPointer) {
+      _endSelecting();
+      return;
+    }
     _pointers.remove(e.pointer);
     if (_pinchStartDist != null && _pointers.length < 2) {
       final scale = _pinchScale;
@@ -137,6 +175,54 @@ class _PdfViewState extends State<PdfView> {
       });
       if ((scale - 1).abs() > 0.01) c.zoomBy(scale, focal: focal);
     }
+  }
+
+  void _updateSelection() {
+    final from = _selectFrom, to = c.pagePointAt(_selectPos);
+    if (from != null && to != null) c.selection.select(from, to);
+  }
+
+  void _endSelecting() {
+    _autoScroll?.cancel();
+    _autoScroll = null;
+    _selectPointer = null;
+    _selecting = false;
+  }
+
+  /// Keeps scrolling while text is being selected at or past the view's edges.
+  void _scrollWhileSelecting() {
+    double speed(double pos, double size) {
+      const edge = 20.0;
+      final past = pos < edge ? pos - edge : math.max(0.0, pos - (size - edge));
+      return (past * 0.3).clamp(-30.0, 30.0);
+    }
+
+    final dx = speed(_selectPos.dx, c.viewport.width), dy = speed(_selectPos.dy, c.viewport.height);
+    if (dx == 0 && dy == 0) return;
+    _scrollBy(c.hScroll, dx);
+    _scrollBy(c.vScroll, dy);
+    _updateSelection();
+  }
+
+  void _onHover(PointerHoverEvent e) {
+    if (e.kind != PointerDeviceKind.mouse) return;
+    final p = c.pagePointAt(e.localPosition);
+    final text = p == null ? null : c.selection.textOf(p.page);
+    final over = text != null && charAt(text, p!.point) >= 0;
+    if (over != _overText) setState(() => _overText = over);
+  }
+
+  Future<void> _showCopyMenu(Offset position) async {
+    if (c.selection.isEmpty) return;
+    final controller = c;
+    final overlay = Overlay.of(context).context.findRenderObject()! as RenderBox;
+    final at = overlay.globalToLocal(position);
+    final copy = await showMenu<bool>(
+      context: context,
+      position: RelativeRect.fromRect(at & Size.zero, Offset.zero & overlay.size),
+      items: const [PopupMenuItem(value: true, child: Text('Copy (Ctrl+C)'))],
+    );
+    if (copy == true) await controller.copySelection();
   }
 
   static void _scrollBy(ScrollController s, double delta) {
@@ -173,6 +259,12 @@ class _PdfViewState extends State<PdfView> {
 
   void _onDoubleTap() {
     final pos = _doubleTapPos ?? Offset(c.viewport.width / 2, c.viewport.height / 2);
+    if (_doubleTapKind == PointerDeviceKind.mouse) {
+      // Double-click: select the word; away from text it zooms, like a double tap.
+      if (!c.selection.isEmpty) return;
+      final p = c.pagePointAt(pos);
+      if (p != null && c.selection.selectWord(p)) return;
+    }
     if (c.fit == FitMode.custom) {
       c.setFit(c.defaultFit);
     } else {
@@ -232,6 +324,7 @@ class _PdfViewState extends State<PdfView> {
           return Listener(
             onPointerDown: _onDown,
             onPointerMove: _onMove,
+            onPointerHover: _onHover,
             onPointerUp: _onUp,
             onPointerCancel: _onUp,
             // Touchpad pinch (laptops).
@@ -255,11 +348,18 @@ class _PdfViewState extends State<PdfView> {
               if ((scale - 1).abs() > 0.01) c.zoomBy(scale, focal: _pinchFocal);
             },
             child: MouseRegion(
-              cursor: _panning ? SystemMouseCursors.grabbing : MouseCursor.defer,
+              cursor: _panning
+                  ? SystemMouseCursors.grabbing
+                  : _overText
+                  ? SystemMouseCursors.text
+                  : MouseCursor.defer,
               child: GestureDetector(
                 behavior: HitTestBehavior.translucent,
                 onTapUp: _onTapUp,
-                onDoubleTapDown: (d) => _doubleTapPos = d.localPosition,
+                onDoubleTapDown: (d) {
+                  _doubleTapPos = d.localPosition;
+                  _doubleTapKind = d.kind;
+                },
                 onDoubleTap: _onDoubleTap,
                 child: ClipRect(
                   child: Transform(
@@ -407,6 +507,9 @@ class _PageTileState extends State<PageTile> {
                   ],
                 ),
               ),
+            CustomPaint(
+              painter: _SelectionPainter(c.selection, widget.index, (r) => toLocal(c.normRect(widget.index, r))),
+            ),
             for (final link in _links)
               for (final r in link.rects)
                 Positioned.fromRect(
@@ -436,12 +539,31 @@ class _PageTileState extends State<PageTile> {
   }
 
   Future<void> _openLink(PdfLink link) async {
+    if (!c.selection.isEmpty) return; // the mouse selected text on the link
     if (link.dest != null) {
       c.goToDest(link.dest);
     } else if (link.url != null) {
       await launchUrl(link.url!, mode: LaunchMode.externalApplication);
     }
   }
+}
+
+class _SelectionPainter extends CustomPainter {
+  _SelectionPainter(this.selection, this.page, this.toLocal) : super(repaint: selection);
+  final MouseTextSelection selection;
+  final int page;
+  final Rect Function(PdfRect) toLocal;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()..color = const Color(0x663D8BFF);
+    for (final r in selection.rectsOn(page)) {
+      canvas.drawRect(toLocal(r), paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_SelectionPainter old) => true;
 }
 
 class _HighlightPainter extends CustomPainter {

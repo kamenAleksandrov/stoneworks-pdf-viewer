@@ -27,6 +27,7 @@ Get the latest version from [Releases](../../releases/latest):
 | Internal hyperlinks | Links jump inside the document; web links open in the browser. |
 | Back / forward navigation | Every jump (link, chapter, bookmark, search, go-to-page) is recorded. Alt+←/→, Backspace, mouse back/forward buttons, or the Android back gesture. |
 | Full-text search | Results list with context, highlights on the page, next/previous. **Search all books** looks through every book in the library at once. |
+| Copy text (PC) | Drag with the left mouse button to select text, also across pages, or double-click a word. Copy with Ctrl+C or right-click → **Copy**. Drag with the middle mouse button to move the page. |
 | Reading progress | The exact scroll position is saved per book and restored on open. |
 | Bookmarks | Per-book bookmarks you can rename, shown as a ribbon on the page. |
 | Multiple tabs | Like a browser. Open tabs come back when you restart the app. |
@@ -72,6 +73,7 @@ On Android, the app asks for **All files access**. It needs real file paths to l
 |---|---|
 | Ctrl+F, F3 / Shift+F3 | Search, next/previous match |
 | Alt+← / Alt+→, Backspace | Back / forward |
+| Ctrl+C, Esc | Copy / clear the selected text |
 | Ctrl+G | Go to page |
 | Ctrl+B | Toggle bookmark |
 | Ctrl + mouse wheel, Ctrl+= / Ctrl+-, Ctrl+0 | Zoom, fit width |
@@ -88,6 +90,7 @@ On touch screens: pinch to zoom, double-tap to zoom, tap the left or right edge 
 - `lib/library_search.dart`, `lib/pdf/page_text.dart`: search inside all books and its text index
 - `lib/reader/reader_controller.dart`: layout, zoom, history, search, bookmarks, progress
 - `lib/reader/pdf_view.dart`: the scrolling page view, links and highlights
+- `lib/reader/text_selection.dart`: selecting text with the mouse
 - `lib/library/library_screen.dart`, `lib/reader/reader_screen.dart`: UI
 
 Library data is saved as JSON in the app's data folder (shown in Settings).
