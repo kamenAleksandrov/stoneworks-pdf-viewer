@@ -74,12 +74,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
   bool _matches(String text) => text.toLowerCase().contains(_query.trim().toLowerCase());
 
-  /// Bookshelves page, narrowed by the search.
-  List<Object> _shelfPageItems() => library.shelfPage(
-    libraryId: library.current?.id,
-    bookFilter: (b) => _matches(b.displayTitle) || _matches(b.path),
-    shelfFilter: (c) => _matches(c.name),
-  );
+  /// Bookshelves page; while searching, the matching books instead,
+  /// including those on shelves (so a book on a shelf can be found).
+  List<Object> _shelfPageItems() {
+    if (_query.trim().isNotEmpty) {
+      return _sorted(_books.where((b) => _matches(b.displayTitle) || _matches(b.path)));
+    }
+    return library.shelfPage(libraryId: library.current?.id);
+  }
 
   List<Book> _visible() {
     Iterable<Book> list = _books;
@@ -1092,7 +1094,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
           ? TextField(
               autofocus: true,
               decoration: InputDecoration(
-                hintText: _filter == _fShelves ? 'Search shelves and books' : 'Search ${library.viewName}',
+                hintText: _filter == _fShelves ? 'Search books' : 'Search ${library.viewName}',
                 border: InputBorder.none,
               ),
               onChanged: (v) => setState(() => _query = v),

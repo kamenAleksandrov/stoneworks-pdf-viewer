@@ -280,8 +280,7 @@ class LibraryStore extends ChangeNotifier {
       added: DateTime.now(),
       libraryId: libraries.isEmpty ? '' : targetLibraryId,
     );
-    books.add(book);
-    changed();
+    keepShelfSlots(() => books.add(book));
     if (settings.keepCopies) await keepCopy(book);
     return book;
   }
@@ -434,21 +433,37 @@ class LibraryStore extends ChangeNotifier {
     return out;
   }
 
-  /// Runs [change] (which may add or remove shelves, or take books off /
-  /// put books on shelves) so that everything else on the Bookshelves page
-  /// keeps its order: gaps close up and new shelves push everything along
-  /// by one, instead of books jumping past shelves.
+  /// Runs [change] (which may add or remove books or shelves, or take books
+  /// off / put books on shelves) so that the Bookshelves page keeps its
+  /// arrangement: every shelf stays right after the book it followed (or at
+  /// the start), so new books, removed books and gaps never make a book jump
+  /// past a shelf. New shelves go first.
   void keepShelfSlots(void Function() change) {
     final before = {for (final l in libraries) l.id: shelfPage(libraryId: l.id)};
     final oldShelves = collections.toSet();
     change();
     for (final l in libraries) {
-      final present = shelfPage(libraryId: l.id).toSet();
-      final page = [
-        for (final c in collections)
-          if (c.libraryId == l.id && !oldShelves.contains(c)) c,
-        for (final o in before[l.id] ?? const <Object>[])
-          if (present.contains(o)) o,
+      final after = shelfPage(libraryId: l.id);
+      final present = after.toSet();
+      // Each shelf follows the nearest book before it that is still on the
+      // page (null: the start of the page).
+      final following = <Book?, List<Collection>>{};
+      final placed = <Collection>{};
+      Book? anchor;
+      for (final o in before[l.id] ?? const <Object>[]) {
+        if (!present.contains(o)) continue;
+        if (o is Book) {
+          anchor = o;
+        } else if (o is Collection) {
+          following.putIfAbsent(anchor, () => []).add(o);
+          placed.add(o);
+        }
+      }
+      final page = <Object>[
+        for (final c in after.whereType<Collection>())
+          if (!oldShelves.contains(c) || !placed.contains(c)) c,
+        ...?following[null],
+        for (final b in after.whereType<Book>()) ...[b, ...?following[b]],
       ];
       for (final (i, o) in page.indexed) {
         if (o is Collection) o.position = i;

@@ -10,13 +10,13 @@ import 'package:pdf_reader/models.dart';
 import 'package:pdf_reader/settings.dart';
 import 'package:pdf_reader/storage.dart';
 
-Book _book(String id, String title, {Set<String>? shelves}) => Book(
+Book _book(String id, String title, {Set<String>? shelves, DateTime? added}) => Book(
   id: id,
   path: 'C:/nowhere/$title.pdf',
   title: title,
   fileSize: 1,
   fingerprint: '${id}0000000000',
-  added: DateTime(2026, 1, 1),
+  added: added ?? DateTime(2026, 1, 1),
   pageCount: 10,
   collections: shelves,
   libraryId: 'L1',
@@ -188,6 +188,56 @@ void main() {
 
     library.deleteCollection(c);
     expect(page(), 'Alpha, Novels, Uni, Delta, Gamma');
+  });
+
+  test('a new book never pushes a book past the shelves', () {
+    String page() => library
+        .shelfPage()
+        .map((o) => o is Collection ? o.name : (o as Book).title)
+        .join(', ');
+    library.byId('b0')!.collections.clear();
+    // Shelves at the end, after all the books.
+    library.collectionById('c1')!.position = 4;
+    library.collectionById('c2')!.position = 5;
+    for (final sort in ['title', 'added', 'recent', 'custom']) {
+      settings.sort = sort;
+      library.keepShelfSlots(() {}); // settle positions for this order
+      final before = page();
+      final lastBook = before.split(', ').where((t) => t != 'Novels' && t != 'Uni').last;
+      library.keepShelfSlots(() => library.books.add(_book('n$sort', 'Aardvark $sort', added: DateTime(2026, 6, 1))));
+      final after = page().split(', ');
+      expect(after.indexOf(lastBook), lessThan(after.indexOf('Novels')), reason: '$sort: $before -> $after');
+      expect(after.sublist(after.length - 2), ['Novels', 'Uni'], reason: sort);
+    }
+  });
+
+  test('a book taken off the page keeps the shelves after the same books', () {
+    String page() => library
+        .shelfPage()
+        .map((o) => o is Collection ? o.name : (o as Book).title)
+        .join(', ');
+    library.byId('b0')!.collections.clear();
+    library.collectionById('c1')!.position = 2;
+    library.collectionById('c2')!.position = 3;
+    expect(page(), 'Alpha, Beta, Novels, Uni, Delta, Gamma');
+    library.keepShelfSlots(() => library.books.remove(library.byId('b0'))); // Alpha goes
+    expect(page(), 'Beta, Novels, Uni, Delta, Gamma');
+    library.keepShelfSlots(() => library.books.add(_book('b9', 'Epsilon'))); // after Delta
+    expect(page(), 'Beta, Novels, Uni, Delta, Epsilon, Gamma');
+  });
+
+  testWidgets('searching the bookshelves page finds books on shelves, not shelves', (tester) async {
+    await pumpLibrary(tester);
+    await tester.tap(find.byTooltip('Search'));
+    await tester.pump();
+    await tester.enterText(find.byType(TextField), 'alp'); // Alpha is on Novels
+    await tester.pump();
+    expect(find.text('Alpha'), findsOneWidget);
+    expect(find.text('1 book'), findsNothing); // no shelf tiles
+    await tester.enterText(find.byType(TextField), 'novels'); // a shelf name: no books, no shelf
+    await tester.pump();
+    expect(find.text('1 book'), findsNothing);
+    expect(find.text('Alpha'), findsNothing);
   });
 
   testWidgets('chip row scrolls with the mouse wheel and the arrow', (tester) async {
