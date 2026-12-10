@@ -5,9 +5,17 @@ import 'dart:io';
 import 'package:ffi/ffi.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../storage.dart';
+
 // Windows: "Open with" registration and single-instance behaviour.
 
-const _port = 47823; // local-only port used to hand files to the running window
+// Local-only port used to hand files to the running window. Test runs
+// (STONEWORKS_DATA_DIR) are separate windows unless given their own port.
+final _testPort = int.tryParse(Platform.environment['STONEWORKS_PORT'] ?? '');
+final _port = devDataDir == null ? 47823 : _testPort ?? 0;
+
+/// Whether later launches hand their files to the running window.
+final singleInstance = Platform.isWindows && _port != 0;
 const _magic = 'PDFREADER-OPEN';
 
 /// If the app is already running, hands it [files] (and brings it to the
@@ -165,10 +173,20 @@ final _shell32 = DynamicLibrary.open('shell32.dll');
 final _allowSetForegroundWindow = _user32.lookupFunction<Int32 Function(Uint32), int Function(int)>(
   'AllowSetForegroundWindow',
 );
-final _findWindow = _user32
-    .lookupFunction<IntPtr Function(Pointer<Utf16>, Pointer<Utf16>), int Function(Pointer<Utf16>, Pointer<Utf16>)>(
-      'FindWindowW',
+final _findWindowEx = _user32
+    .lookupFunction<
+      IntPtr Function(IntPtr, IntPtr, Pointer<Utf16>, Pointer<Utf16>),
+      int Function(int, int, Pointer<Utf16>, Pointer<Utf16>)
+    >('FindWindowExW');
+final _getWindowThreadProcessId = _user32
+    .lookupFunction<Uint32 Function(IntPtr, Pointer<Uint32>), int Function(int, Pointer<Uint32>)>(
+      'GetWindowThreadProcessId',
     );
+final _setWindowPos = _user32
+    .lookupFunction<
+      Int32 Function(IntPtr, IntPtr, Int32, Int32, Int32, Int32, Uint32),
+      int Function(int, int, int, int, int, int, int)
+    >('SetWindowPos');
 final _showWindow = _user32.lookupFunction<Int32 Function(IntPtr, Int32), int Function(int, int)>('ShowWindow');
 final _isIconic = _user32.lookupFunction<Int32 Function(IntPtr), int Function(int)>('IsIconic');
 final _setForegroundWindow = _user32.lookupFunction<Int32 Function(IntPtr), int Function(int)>('SetForegroundWindow');
@@ -263,14 +281,26 @@ void _regSet(String subKey, String? name, String value) {
   });
 }
 
+/// This process's window. (Searching by title alone can find the hidden
+/// window of the launch that is handing us its files.)
+int _ownWindow() => using((arena) {
+  final cls = 'FLUTTER_RUNNER_WIN32_WINDOW'.toNativeUtf16(allocator: arena);
+  final owner = arena<Uint32>();
+  var hwnd = 0;
+  while ((hwnd = _findWindowEx(0, hwnd, cls, nullptr)) != 0) {
+    _getWindowThreadProcessId(hwnd, owner);
+    if (owner.value == pid) return hwnd;
+  }
+  return 0;
+});
+
 void _bringToFront() {
-  using((arena) {
-    final hwnd = _findWindow(
-      'FLUTTER_RUNNER_WIN32_WINDOW'.toNativeUtf16(allocator: arena),
-      'Stoneworks PDF Viewer'.toNativeUtf16(allocator: arena),
-    );
-    if (hwnd == 0) return;
-    if (_isIconic(hwnd) != 0) _showWindow(hwnd, 9); // SW_RESTORE
-    _setForegroundWindow(hwnd);
-  });
+  final hwnd = _ownWindow();
+  if (hwnd == 0) return;
+  if (_isIconic(hwnd) != 0) _showWindow(hwnd, 9); // SW_RESTORE
+  if (_setForegroundWindow(hwnd) != 0) return;
+  // Windows refused to move the focus: at least put the window on top
+  // (topmost and back; SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE).
+  _setWindowPos(hwnd, -1, 0, 0, 0, 0, 0x13);
+  _setWindowPos(hwnd, -2, 0, 0, 0, 0, 0x13);
 }

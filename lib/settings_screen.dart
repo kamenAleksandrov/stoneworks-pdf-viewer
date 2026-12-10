@@ -215,12 +215,41 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   onTap: () => importPackageFlow(context),
                 ),
                 const _SearchIndexTile(),
-                if (Platform.isWindows) ...[
-                  const Divider(height: 32),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: Text('Opening PDFs', style: head),
+                const Divider(height: 32),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Text('Opening PDFs', style: head),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.update),
+                  title: const Text('When an opened PDF has changed'),
+                  subtitle: const Text('The file of a book you have open or keep in the app has new content.'),
+                  trailing: DropdownButton<String>(
+                    value: settings.changedFile,
+                    onChanged: (v) => settings.update((s) => s.changedFile = v ?? 'ask'),
+                    items: const [
+                      DropdownMenuItem(value: 'ask', child: Text('Ask')),
+                      DropdownMenuItem(value: 'update', child: Text('Update')),
+                      DropdownMenuItem(value: 'keep', child: Text('Keep old')),
+                    ],
                   ),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.file_copy_outlined),
+                  title: const Text('When a PDF has the name of a book you have'),
+                  subtitle: const Text('For example a newer download of the same document.'),
+                  trailing: DropdownButton<String>(
+                    value: settings.sameNameFile,
+                    onChanged: (v) => settings.update((s) => s.sameNameFile = v ?? 'ask'),
+                    items: const [
+                      DropdownMenuItem(value: 'ask', child: Text('Ask')),
+                      DropdownMenuItem(value: 'update', child: Text('Update')),
+                      DropdownMenuItem(value: 'keep', child: Text('Open mine')),
+                      DropdownMenuItem(value: 'add', child: Text('Add as new')),
+                    ],
+                  ),
+                ),
+                if (Platform.isWindows) ...[
                   ListTile(
                     leading: Icon(_isDefault ? Icons.check_circle : Icons.open_in_new),
                     title: Text(_isDefault ? 'This is your default PDF app' : 'Make this the default PDF app'),

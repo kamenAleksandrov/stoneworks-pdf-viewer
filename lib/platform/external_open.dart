@@ -7,7 +7,11 @@ import 'package:path_provider/path_provider.dart';
 
 import '../file_access.dart';
 import '../library_store.dart';
+import '../models.dart';
+import '../settings.dart';
 import '../tabs.dart';
+
+final navigatorKey = GlobalKey<NavigatorState>();
 
 /// Shows short messages from code that has no BuildContext.
 final messengerKey = GlobalKey<ScaffoldMessengerState>();
@@ -15,12 +19,125 @@ final messengerKey = GlobalKey<ScaffoldMessengerState>();
 void _toast(String text) =>
     messengerKey.currentState?.showSnackBar(SnackBar(content: Text(text), duration: const Duration(seconds: 4)));
 
-/// Opens a PDF given by path (command line, "Open with", another instance),
-/// adding it to the library as a link to the file.
-Future<void> openExternalPath(String path) async {
-  if (!File(path).existsSync()) return;
-  final book = await library.importFile(path);
-  if (book != null) tabs.open(book);
+/// Books a question is being shown about, so opening the file again while
+/// the dialog is up doesn't stack a second one.
+final _asking = <String>{};
+
+/// Opens a PDF given by path ("Open with", another instance, dropped or
+/// picked files). A file that is already in the library opens its book; if
+/// the content is different, the user chooses whether to update the book.
+/// Anything else is added to the library.
+Future<Book?> openExternalPath(String path) async {
+  if (!File(path).existsSync()) return null;
+
+  Future<Book?> add() async {
+    final book = await library.importFile(path);
+    if (book != null) tabs.open(book);
+    return book;
+  }
+
+  final known = await library.findKnown(path);
+  if (known == null || known.match == FileMatch.same) return add();
+  final book = known.book;
+  final ownFile = samePath(book.path, path);
+
+  if (ownFile) {
+    final tab = tabs.tabOf(book);
+    tabs.open(book);
+    // A tab opened just now already shows the file as it is on disk.
+    if (tab == null) {
+      _toast('“${book.displayTitle}” changed since you last opened it. This is the new version.');
+      return book;
+    }
+    await tab.fileChecked;
+    final again = await library.findKnown(path);
+    if (again == null || again.match == FileMatch.same) return book;
+  }
+
+  final byName = known.match == FileMatch.sameName;
+  var action = byName ? settings.sameNameFile : settings.changedFile;
+  if (action == 'ask') {
+    if (!_asking.add(book.id)) return book;
+    try {
+      action = await _askVersion(book, path, byName: byName, ownFile: ownFile);
+    } finally {
+      _asking.remove(book.id);
+    }
+  }
+  switch (action) {
+    case 'add':
+      return add();
+    case 'update':
+      final ok = await tabs.reloadAround(book, () => library.updateFrom(book, path));
+      _toast(ok ? 'Updated “${book.displayTitle}”' : 'Could not update “${book.displayTitle}”.');
+    case 'keep' when byName:
+      library.ignored.add(known.hash); // nor should a watched folder add it
+      library.changed();
+  }
+  tabs.open(book);
+  return book;
+}
+
+/// Asks what to do with a different version of [book]: 'update', 'keep' or
+/// (for a file that only shares its name) 'add'.
+Future<String> _askVersion(Book book, String path, {required bool byName, required bool ownFile}) async {
+  // Started by opening a file: wait for the first frame.
+  if (navigatorKey.currentContext == null) await WidgetsBinding.instance.endOfFrame;
+  final context = navigatorKey.currentContext;
+  if (context == null || !context.mounted) return 'keep';
+  var remember = false;
+  final title = book.displayTitle;
+  final choice = await showDialog<String>(
+    context: context,
+    builder: (context) => StatefulBuilder(
+      builder: (context, setState) => AlertDialog(
+        title: Text(byName ? 'Update this book?' : 'This PDF has changed'),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  byName
+                      ? '“$title” is already in your library, but this file is different:\n\n'
+                            'In the library: ${prettyPath(book.path)}\n'
+                            'This file: ${prettyPath(path)}'
+                      : ownFile
+                      ? '“$title” was changed after you opened it here.'
+                      : '“$title” is different from the copy kept in the app.',
+                ),
+                const SizedBox(height: 12),
+                const Text('Updating keeps your reading position, bookmarks and bookshelves.'),
+                const SizedBox(height: 8),
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  title: const Text('Don’t ask again'),
+                  subtitle: const Text('Always do what I choose now. You can change this in Settings.'),
+                  value: remember,
+                  onChanged: (v) => setState(() => remember = v ?? false),
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          if (byName) TextButton(onPressed: () => Navigator.pop(context, 'add'), child: const Text('Add as new book')),
+          TextButton(
+            onPressed: () => Navigator.pop(context, 'keep'),
+            child: Text(byName ? 'Open the one I have' : 'Keep old version'),
+          ),
+          FilledButton(onPressed: () => Navigator.pop(context, 'update'), child: const Text('Update')),
+        ],
+      ),
+    ),
+  );
+  if (choice != null && remember) {
+    settings.update((s) => byName ? s.sameNameFile = choice : s.changedFile = choice);
+  }
+  return choice ?? 'keep';
 }
 
 /// Android: files opened from other apps.

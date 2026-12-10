@@ -53,6 +53,7 @@ Future<ExportResult> exportPackage(List<Book> books, String dest, {bool includeP
       for (final b in books)
         {
           ...b.toJson(),
+          'sourcePath': null, // only means something on this device
           'coverImage': null,
           'coverFile': cover(b.coverImage),
           'file': () {

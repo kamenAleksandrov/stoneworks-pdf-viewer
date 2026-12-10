@@ -55,7 +55,7 @@ class DisplaySettingsPanel extends StatelessWidget {
               title: const Text('Original image colors'),
               subtitle: const Text('Keep photos and figures untouched in dark and colored modes'),
               value: s.keepImageColors,
-              onChanged: s.active == ReadingTheme.light
+              onChanged: s.pageColors == null
                   ? null
                   : (v) => settings.update((s) => s.keepImageColors = v, affectsRendering: true),
             ),
@@ -65,6 +65,19 @@ class DisplaySettingsPanel extends StatelessWidget {
               value: s.autoCrop,
               onChanged: (v) => settings.update((s) => s.autoCrop = v, affectsRendering: true),
             ),
+            SwitchListTile(
+              title: const Text('Two pages side by side'),
+              subtitle: const Text('Best on wide or landscape screens'),
+              value: s.twoPages,
+              onChanged: (v) => settings.update((s) => s.twoPages = v),
+            ),
+            if (s.twoPages)
+              SwitchListTile(
+                title: const Text('First page on its own'),
+                subtitle: const Text('Like a book with a cover: 1, then 2–3, 4–5…'),
+                value: s.coverAlone,
+                onChanged: (v) => settings.update((s) => s.coverAlone = v),
+              ),
             SwitchListTile(
               title: const Text('Reading progress bar'),
               subtitle: const Text('Page slider and page number at the bottom of the reader'),
@@ -107,14 +120,24 @@ class _ThemeRow extends StatelessWidget {
       ),
       Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12),
-        child: Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final t in ReadingTheme.values) _ThemeSwatch(theme: t, selected: selected == t, onTap: () => onPick(t)),
-          ],
-        ),
+        child: ThemeSwatches(selected: selected, onPick: onPick),
       ),
+    ],
+  );
+}
+
+/// The reading themes to choose from.
+class ThemeSwatches extends StatelessWidget {
+  const ThemeSwatches({super.key, required this.selected, required this.onPick});
+  final ReadingTheme? selected;
+  final void Function(ReadingTheme) onPick;
+
+  @override
+  Widget build(BuildContext context) => Wrap(
+    spacing: 8,
+    runSpacing: 8,
+    children: [
+      for (final t in ReadingTheme.values) _ThemeSwatch(theme: t, selected: selected == t, onTap: () => onPick(t)),
     ],
   );
 }

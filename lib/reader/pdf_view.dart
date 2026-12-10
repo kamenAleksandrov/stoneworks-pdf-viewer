@@ -148,7 +148,7 @@ class _PdfViewState extends State<PdfView> {
     if (_pinchStartDist != null && _pointers.length >= 2) {
       final s = _dist() / math.max(1, _pinchStartDist!);
       setState(() {
-        _pinchScale = (c.zoom * s).clamp(ReaderController.minZoom, ReaderController.maxZoom) / c.zoom;
+        _pinchScale = (c.zoom * s).clamp(c.lowestZoom, ReaderController.maxZoom) / c.zoom;
         _pinchFocal = _mid();
       });
     }
@@ -297,22 +297,29 @@ class _PdfViewState extends State<PdfView> {
           final list = ListView.builder(
             controller: c.vScroll,
             padding: const EdgeInsets.only(top: ReaderController.gap),
-            itemCount: c.pageCount,
+            itemCount: c.rowCount,
             cacheExtent: box.maxHeight * 0.75,
-            itemExtentBuilder: (i, _) => i < c.pageCount ? c.extentOf(i) : null,
-            itemBuilder: (context, i) => Listener(
+            itemExtentBuilder: (row, _) => row < c.rowCount ? c.rowExtent(row) : null,
+            itemBuilder: (context, row) => Listener(
               onPointerSignal: _onCtrlWheel,
-              child: Padding(
-                padding: const EdgeInsets.only(bottom: ReaderController.gap),
-                child: Center(
-                  child: PageTile(
-                    key: ValueKey(i),
-                    controller: c,
-                    index: i,
-                    width: c.pageWidthOf(i),
-                    height: c.pageHeight(i),
-                  ),
-                ),
+              child: Stack(
+                children: [
+                  for (final i in c.pagesInRow(row))
+                    Positioned(
+                      key: ValueKey(i),
+                      left: c.pageLeft(i),
+                      top: 0,
+                      width: c.pageWidthOf(i),
+                      height: c.pageHeight(i),
+                      child: PageTile(
+                        controller: c,
+                        index: i,
+                        // The tile itself is upright; RotatedBox turns it.
+                        width: c.rotation.isOdd ? c.pageHeight(i) : c.pageWidthOf(i),
+                        height: c.rotation.isOdd ? c.pageWidthOf(i) : c.pageHeight(i),
+                      ),
+                    ),
+                ],
               ),
             ),
           );
@@ -336,7 +343,7 @@ class _PdfViewState extends State<PdfView> {
             onPointerPanZoomUpdate: (e) {
               if (_pinchStartDist == null || (e.scale - 1).abs() < 0.01) return;
               setState(() {
-                _pinchScale = (c.zoom * e.scale).clamp(ReaderController.minZoom, ReaderController.maxZoom) / c.zoom;
+                _pinchScale = (c.zoom * e.scale).clamp(c.lowestZoom, ReaderController.maxZoom) / c.zoom;
               });
             },
             onPointerPanZoomEnd: (e) {
@@ -399,6 +406,7 @@ class _PdfViewState extends State<PdfView> {
 }
 
 /// One page: renders itself at the right resolution and draws overlays.
+/// [width] and [height] are those of the upright page, before it is turned.
 class PageTile extends StatefulWidget {
   const PageTile({super.key, required this.controller, required this.index, required this.width, required this.height});
 
@@ -485,7 +493,7 @@ class _PageTileState extends State<PageTile> {
     final bookmarked = c.bookmarkOn(widget.index) != null;
     final scheme = Theme.of(context).colorScheme;
 
-    return SizedBox(
+    final page = SizedBox(
       width: w,
       height: h,
       child: DecoratedBox(
@@ -526,15 +534,21 @@ class _PageTileState extends State<PageTile> {
                         : GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => _openLink(link)),
                   ),
                 ),
-            if (bookmarked)
-              Positioned(
-                top: 0,
-                right: 16,
-                child: Icon(Icons.bookmark, color: scheme.primary, size: math.min(36, w * 0.08)),
-              ),
           ],
         ),
       ),
+    );
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        RotatedBox(quarterTurns: c.rotation, child: page),
+        if (bookmarked)
+          Positioned(
+            top: 0,
+            right: 16,
+            child: Icon(Icons.bookmark, color: scheme.primary, size: math.min(36, w * 0.08)),
+          ),
+      ],
     );
   }
 

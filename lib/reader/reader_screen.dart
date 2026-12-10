@@ -137,6 +137,8 @@ class ReaderScreenState extends State<ReaderScreen> with SingleTickerProviderSta
     if (page != null) c.goToPage(page - 1);
   }
 
+  void _toggleTwoPages() => settings.update((s) => s.twoPages = !s.twoPages);
+
   Map<ShortcutActivator, VoidCallback> get _globalKeys => {
     const SingleActivator(LogicalKeyboardKey.keyF, control: true): () => openPanel(2),
     const SingleActivator(LogicalKeyboardKey.arrowLeft, alt: true): c.goBack,
@@ -151,6 +153,9 @@ class ReaderScreenState extends State<ReaderScreen> with SingleTickerProviderSta
     const SingleActivator(LogicalKeyboardKey.numpadSubtract, control: true): () => c.zoomBy(1 / 1.2),
     const SingleActivator(LogicalKeyboardKey.digit0, control: true): () => c.setFit(FitMode.page),
     const SingleActivator(LogicalKeyboardKey.digit2, control: true): () => c.setFit(FitMode.width),
+    const SingleActivator(LogicalKeyboardKey.keyT, control: true): _toggleTwoPages,
+    const SingleActivator(LogicalKeyboardKey.keyR, control: true): () => c.rotate(1),
+    const SingleActivator(LogicalKeyboardKey.keyR, control: true, shift: true): () => c.rotate(-1),
     const SingleActivator(LogicalKeyboardKey.f3): c.nextHit,
     const SingleActivator(LogicalKeyboardKey.f3, shift: true): c.prevHit,
   };
@@ -219,6 +224,27 @@ class ReaderScreenState extends State<ReaderScreen> with SingleTickerProviderSta
                             ),
                           ),
                         ),
+                        // Full screen hides the bars: keep the page number.
+                        if (hideUi && c.pageCount > 0)
+                          Positioned(
+                            right: 16,
+                            bottom: 12,
+                            child: IgnorePointer(
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: const Color(0x99000000),
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                                  child: Text(
+                                    '${c.pageLabel(c.currentPage)} / ${c.pageCount}',
+                                    style: const TextStyle(color: Colors.white, fontSize: 12),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
                         if (c.query.isNotEmpty) Positioned(bottom: 12, left: 0, right: 0, child: _searchPill()),
                       ],
                     ),
@@ -241,7 +267,7 @@ class ReaderScreenState extends State<ReaderScreen> with SingleTickerProviderSta
   Widget _toolbar(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final chapter = c.chapterIndexFor(c.currentPage);
-    final bookmarked = c.bookmarkOn(c.currentPage) != null;
+    final bookmarked = c.currentBookmark != null;
     final wide = _wide;
     // Phones: the tab already shows the book's title, so the toolbar shows
     // where you are instead, and rarer buttons move to the ⋮ menu.
@@ -282,6 +308,15 @@ class ReaderScreenState extends State<ReaderScreen> with SingleTickerProviderSta
               ),
               const SizedBox(width: 4),
               Expanded(child: _titleBlock(context, chapter, narrow)),
+              // On phones the page number is in the title.
+              if (!narrow && c.pageCount > 0)
+                Tooltip(
+                  message: 'Go to page (Ctrl+G)',
+                  child: TextButton(
+                    onPressed: _goToPageDialog,
+                    child: Text('${c.pageLabel(c.currentPage)} / ${c.pageCount}'),
+                  ),
+                ),
               if (wide) ...[
                 IconButton(
                   tooltip: 'Zoom out (Ctrl −)',
@@ -301,6 +336,18 @@ class ReaderScreenState extends State<ReaderScreen> with SingleTickerProviderSta
                 icon: Icon(c.fit == FitMode.page ? Icons.width_full_outlined : Icons.fit_screen_outlined),
                 onPressed: () => c.setFit(c.fit == FitMode.page ? FitMode.width : FitMode.page),
               ),
+              if (!narrow) ...[
+                IconButton(
+                  tooltip: settings.twoPages ? 'One page (Ctrl+T)' : 'Two pages side by side (Ctrl+T)',
+                  icon: Icon(settings.twoPages ? Icons.insert_drive_file_outlined : Icons.auto_stories_outlined),
+                  onPressed: _toggleTwoPages,
+                ),
+                IconButton(
+                  tooltip: 'Rotate right (Ctrl+R)',
+                  icon: const Icon(Icons.rotate_90_degrees_cw_outlined),
+                  onPressed: () => c.rotate(1),
+                ),
+              ],
               IconButton(tooltip: 'Search (Ctrl+F)', icon: const Icon(Icons.search), onPressed: () => openPanel(2)),
               IconButton(
                 tooltip: bookmarked ? 'Remove bookmark (Ctrl+B)' : 'Bookmark this page (Ctrl+B)',
@@ -330,6 +377,12 @@ class ReaderScreenState extends State<ReaderScreen> with SingleTickerProviderSta
                       c.setFit(FitMode.width);
                     case 'fitpage':
                       c.setFit(FitMode.page);
+                    case 'two':
+                      _toggleTwoPages();
+                    case 'cw':
+                      c.rotate(1);
+                    case 'ccw':
+                      c.rotate(-1);
                     case 'bookmarks':
                       openPanel(1);
                     case 'progress':
@@ -370,6 +423,25 @@ class ReaderScreenState extends State<ReaderScreen> with SingleTickerProviderSta
                     value: 'fitpage',
                     child: ListTile(leading: Icon(Icons.fit_screen_outlined), title: Text('Fit whole page')),
                   ),
+                  if (narrow) ...[
+                    PopupMenuItem(
+                      value: 'two',
+                      child: ListTile(
+                        leading: Icon(
+                          settings.twoPages ? Icons.insert_drive_file_outlined : Icons.auto_stories_outlined,
+                        ),
+                        title: Text(settings.twoPages ? 'One page' : 'Two pages side by side'),
+                      ),
+                    ),
+                    PopupMenuItem(
+                      value: 'cw',
+                      child: ListTile(leading: Icon(Icons.rotate_90_degrees_cw_outlined), title: Text('Rotate right')),
+                    ),
+                  ],
+                  PopupMenuItem(
+                    value: 'ccw',
+                    child: ListTile(leading: Icon(Icons.rotate_90_degrees_ccw_outlined), title: Text('Rotate left')),
+                  ),
                   PopupMenuItem(
                     value: 'progress',
                     child: ListTile(
@@ -400,7 +472,7 @@ class ReaderScreenState extends State<ReaderScreen> with SingleTickerProviderSta
     final text = Theme.of(context).textTheme;
     final muted = text.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant);
     final chapterTitle = chapter >= 0 ? c.flatOutline[chapter].node.title.trim() : null;
-    final page = c.pageCount > 0 ? 'Page ${c.currentPage + 1} of ${c.pageCount}' : null;
+    final page = c.pageCount > 0 ? 'Page ${c.pageLabel(c.currentPage)} of ${c.pageCount}' : null;
     final (top, bottom) = narrow
         ? (chapterTitle ?? page ?? c.book.displayTitle, chapterTitle != null ? page : null)
         : (c.book.displayTitle, chapterTitle);
@@ -417,7 +489,7 @@ class ReaderScreenState extends State<ReaderScreen> with SingleTickerProviderSta
   Widget _bottomBar(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final n = c.pageCount;
-    final shown = (_sliderValue?.round() ?? c.currentPage) + 1;
+    final shown = _sliderValue?.round() ?? c.currentPage;
     return Material(
       color: scheme.surfaceContainer,
       child: SafeArea(
@@ -446,7 +518,7 @@ class ReaderScreenState extends State<ReaderScreen> with SingleTickerProviderSta
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                   child: Text(
-                    '$shown / $n  ·  ${(shown / n * 100).round()}%',
+                    '${c.pageLabel(shown)} / $n  ·  ${((c.spreadOf(shown).last + 1) / n * 100).round()}%',
                     style: Theme.of(context).textTheme.labelLarge,
                   ),
                 ),
@@ -720,10 +792,10 @@ class _BookmarksList extends StatelessWidget {
           padding: const EdgeInsets.all(8),
           child: FilledButton.tonalIcon(
             onPressed: c.toggleBookmark,
-            icon: Icon(c.bookmarkOn(c.currentPage) != null ? Icons.bookmark_remove : Icons.bookmark_add),
+            icon: Icon(c.currentBookmark != null ? Icons.bookmark_remove : Icons.bookmark_add),
             label: Text(
-              c.bookmarkOn(c.currentPage) != null
-                  ? 'Remove bookmark on page ${c.currentPage + 1}'
+              c.currentBookmark != null
+                  ? 'Remove bookmark on page ${c.currentBookmark!.page + 1}'
                   : 'Bookmark page ${c.currentPage + 1}',
             ),
           ),

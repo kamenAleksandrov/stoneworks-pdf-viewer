@@ -67,6 +67,28 @@ String _norm(String path) {
   return Platform.isWindows ? n.toLowerCase() : n;
 }
 
+/// How a file relates to a book already in the library.
+enum FileMatch {
+  /// The book's own content.
+  same,
+
+  /// The file the book came from, but its content has changed.
+  changed,
+
+  /// Another file with the book's name and different content.
+  sameName,
+}
+
+/// File name without extension, and without the " (1)" / " - Copy" that
+/// browsers and Explorer add to a second copy.
+String _docName(String path) => p
+    .basenameWithoutExtension(path)
+    .toLowerCase()
+    .replaceFirst(RegExp(r'( \(\d+\)|\(\d+\)| - copy( \(\d+\))?)$'), '')
+    .trim();
+
+bool samePath(String a, String b) => _norm(a) == _norm(b);
+
 class LibraryStore extends ChangeNotifier {
   final List<Book> books = [];
   final List<Collection> collections = [];
@@ -219,6 +241,107 @@ class LibraryStore extends ChangeNotifier {
     return books.where((b) => _norm(b.path) == n).firstOrNull;
   }
 
+  /// The book whose copy kept in the app was made from [path].
+  Book? _bySource(String path) {
+    final n = _norm(path);
+    return books.where((b) => b.sourcePath != null && isAppCopy(b) && _norm(b.sourcePath!) == n).firstOrNull;
+  }
+
+  /// Finds the book that the file at [path] is, or is a version of.
+  Future<({Book book, FileMatch match, String hash})?> findKnown(String path) async {
+    path = p.normalize(p.absolute(path));
+    final hash = (await fingerprintFile(path))?.$1;
+    if (hash == null) return null;
+    final own = byPath(path) ?? _bySource(path);
+    if (own != null) {
+      return (book: own, match: own.fingerprint == hash ? FileMatch.same : FileMatch.changed, hash: hash);
+    }
+    final same = books.where((b) => b.fingerprint == hash).firstOrNull;
+    if (same != null) return (book: same, match: FileMatch.same, hash: hash);
+
+    // A missing book with this name is re-linked by importFile.
+    if (_missingNamed(path) != null) return null;
+    final names = {p.basenameWithoutExtension(path).toLowerCase(), _docName(path)};
+    final named = books
+        .where(
+          (b) =>
+              !b.missing &&
+              (names.contains(p.basenameWithoutExtension(b.path).toLowerCase()) || names.contains(b.title.toLowerCase())),
+        )
+        .toList();
+    if (named.isEmpty) return null;
+    final never = DateTime(0);
+    named.sort((a, b) => (b.lastOpened ?? never).compareTo(a.lastOpened ?? never));
+    return (book: named.first, match: FileMatch.sameName, hash: hash);
+  }
+
+  /// The only missing book whose file had the same name as [path].
+  Book? _missingNamed(String path) {
+    final name = p.basename(path).toLowerCase();
+    final list = books.where((b) => b.missing && p.basename(b.path).toLowerCase() == name).toList();
+    return list.length == 1 ? list.first : null;
+  }
+
+  /// Notes that [b]'s file was changed in place. Returns true if it was.
+  Future<bool> refreshFingerprint(Book b) async {
+    final fp = await fingerprintFile(b.path);
+    if (fp == null || fp.$1 == b.fingerprint) return false;
+    b
+      ..fingerprint = fp.$1
+      ..fileSize = fp.$2;
+    changed();
+    return true;
+  }
+
+  /// Makes the file at [path] the new version of [b], keeping its progress,
+  /// bookmarks and place in the library. The book must not be open (Windows
+  /// locks the file of an open PDF).
+  Future<bool> updateFrom(Book b, String path) async {
+    path = p.normalize(p.absolute(path));
+    final fp = await fingerprintFile(path);
+    if (fp == null) return false;
+    if (!isAppCopy(b) || samePath(b.path, path)) {
+      final title = b.title;
+      if (!samePath(b.path, path)) {
+        // Watched folders must not bring the old version back as a new book.
+        ignored
+          ..add(b.fingerprint)
+          ..remove(fp.$1);
+      }
+      _relink(b, path, fp.$1, fp.$2);
+      // "Rules (1).pdf" is still "Rules".
+      if (_docName(path) == title.toLowerCase()) b.title = title;
+      return true;
+    }
+    final part = File('${b.path}.part');
+    try {
+      await part.parent.create(recursive: true);
+      await File(path).copy(part.path);
+      for (var attempt = 0; ; attempt++) {
+        try {
+          await part.rename(b.path);
+          break;
+        } catch (_) {
+          // Something (thumbnails, the search index) is still reading it.
+          if (attempt >= 10) rethrow;
+          await Future.delayed(const Duration(milliseconds: 200));
+        }
+      }
+    } catch (_) {
+      try {
+        part.deleteSync();
+      } catch (_) {}
+      return false;
+    }
+    b
+      ..fingerprint = fp.$1
+      ..fileSize = fp.$2
+      ..sourcePath = path
+      ..missing = false;
+    changed();
+    return true;
+  }
+
   /// Re-checks which files still exist. Returns how many are missing.
   int refreshMissing() {
     var count = 0;
@@ -235,8 +358,18 @@ class LibraryStore extends ChangeNotifier {
   /// Adds a PDF to the library (or finds the existing entry for it).
   /// If the file is a moved copy of a book whose file went missing, the old
   /// entry is re-linked so progress and bookmarks are kept.
-  Future<Book?> importFile(String path, {bool fromScan = false}) async {
+  Future<Book?> importFile(String path, {bool fromScan = false}) {
     path = p.normalize(p.absolute(path));
+    // Opening a file twice in quick succession must not add it twice.
+    final key = _norm(path);
+    return _importing[key] ??= _import(path, fromScan).whenComplete(() {
+      _importing.remove(key);
+    });
+  }
+
+  final _importing = <String, Future<Book?>>{};
+
+  Future<Book?> _import(String path, bool fromScan) async {
     final known = byPath(path);
     if (known != null) {
       if (known.missing) {
@@ -245,9 +378,15 @@ class LibraryStore extends ChangeNotifier {
       }
       return known;
     }
+    final copied = _bySource(path);
+    if (copied != null && File(copied.path).existsSync()) return copied;
     final fp = await fingerprintFile(path);
     if (fp == null) return null;
     final (hash, size) = fp;
+    if (copied != null) {
+      _relink(copied, path, hash, size); // the app's copy is gone
+      return copied;
+    }
 
     final sameContent = books.where((b) => b.fingerprint == hash).toList();
     if (sameContent.isNotEmpty) {
@@ -257,15 +396,19 @@ class LibraryStore extends ChangeNotifier {
         _relink(lost, path, hash, size);
         return lost;
       }
-      return sameContent.first; // a duplicate copy: reuse the existing entry
+      final known = sameContent.first; // a duplicate copy: reuse the existing entry
+      if (isAppCopy(known) && known.sourcePath == null) {
+        known.sourcePath = path;
+        changed();
+      }
+      return known;
     }
 
     // Same file name as a missing book, but edited (e.g. annotations saved): relink.
-    final name = p.basename(path).toLowerCase();
-    final byName = books.where((b) => b.missing && p.basename(b.path).toLowerCase() == name).toList();
-    if (byName.length == 1) {
-      _relink(byName.first, path, hash, size);
-      return byName.first;
+    final lost = _missingNamed(path);
+    if (lost != null) {
+      _relink(lost, path, hash, size);
+      return lost;
     }
 
     if (fromScan && ignored.contains(hash)) return null;
@@ -311,6 +454,7 @@ class LibraryStore extends ChangeNotifier {
       return false;
     }
     b
+      ..sourcePath = b.path
       ..path = dest
       ..missing = false;
     changed();

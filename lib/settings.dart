@@ -2,10 +2,11 @@ import 'package:flutter/material.dart';
 
 import 'storage.dart';
 
-enum ReadingTheme { light, sepia, dark, amoled, stoneworks, custom, custom2 }
+enum ReadingTheme { original, stoneworks, light, sepia, dark, amoled, custom, custom2 }
 
 extension ReadingThemeInfo on ReadingTheme {
   String get label => switch (this) {
+    ReadingTheme.original => 'Original',
     ReadingTheme.light => 'Light',
     ReadingTheme.sepia => 'Sepia',
     ReadingTheme.dark => 'Dark',
@@ -32,6 +33,20 @@ class SettingsStore extends ChangeNotifier with WidgetsBindingObserver {
   bool keepImageColors = true;
   bool autoCrop = false;
   bool fitPage = false;
+
+  /// Show two pages side by side; with [coverAlone] the first page stands on
+  /// its own, so the facing pages of a book end up next to each other.
+  bool twoPages = false;
+  bool coverAlone = false;
+
+  /// What to do when a PDF being opened is a changed version of an open or
+  /// stored book: 'ask', 'update' or 'keep'.
+  String changedFile = 'ask';
+
+  /// The same for a different file with the name of a book in the library:
+  /// 'ask', 'update', 'keep' or 'add' (as a new book).
+  String sameNameFile = 'ask';
+
   bool showProgressBar = true;
   bool libraryGrid = true;
 
@@ -93,6 +108,10 @@ class SettingsStore extends ChangeNotifier with WidgetsBindingObserver {
     keepImageColors = j['keepImageColors'] as bool? ?? keepImageColors;
     autoCrop = j['autoCrop'] as bool? ?? autoCrop;
     fitPage = j['fitPage'] as bool? ?? fitPage;
+    twoPages = j['twoPages'] as bool? ?? twoPages;
+    coverAlone = j['coverAlone'] as bool? ?? coverAlone;
+    if (const ['update', 'keep'].contains(j['changedFile'])) changedFile = j['changedFile'] as String;
+    if (const ['update', 'keep', 'add'].contains(j['sameNameFile'])) sameNameFile = j['sameNameFile'] as String;
     showProgressBar = j['showProgressBar'] as bool? ?? showProgressBar;
     libraryGrid = j['libraryGrid'] as bool? ?? libraryGrid;
     keepCopies = j['keepCopies'] as bool? ?? keepCopies;
@@ -116,6 +135,10 @@ class SettingsStore extends ChangeNotifier with WidgetsBindingObserver {
     'custom2Bg': custom2Bg.toARGB32(),
     'custom2Fg': custom2Fg.toARGB32(),
     'fitPage': fitPage,
+    'twoPages': twoPages,
+    'coverAlone': coverAlone,
+    'changedFile': changedFile,
+    'sameNameFile': sameNameFile,
     'showProgressBar': showProgressBar,
     'customBg': customBg.toARGB32(),
     'customFg': customFg.toARGB32(),
@@ -154,7 +177,12 @@ class SettingsStore extends ChangeNotifier with WidgetsBindingObserver {
 
   @override
   void didChangePlatformBrightness() {
-    if (!followSystem) return;
+    if (!followSystem) {
+      // "Original" leaves the pages alone, but the app around them follows
+      // the device.
+      if (theme == ReadingTheme.original) notifyListeners();
+      return;
+    }
     renderVersion++;
     notifyListeners();
   }
@@ -163,11 +191,11 @@ class SettingsStore extends ChangeNotifier with WidgetsBindingObserver {
   ReadingTheme get active => followSystem ? (systemDark ? darkTheme : lightTheme) : theme;
 
   /// Page background / text colors for the current reading theme.
-  /// Returns null for the light theme (render pages untouched).
+  /// Returns null for the original and light themes (render pages untouched).
   (Color bg, Color fg)? get pageColors => colorsOf(active);
 
   (Color bg, Color fg)? colorsOf(ReadingTheme t) => switch (t) {
-    ReadingTheme.light => null,
+    ReadingTheme.original || ReadingTheme.light => null,
     ReadingTheme.sepia => (const Color(0xFFF4ECD8), const Color(0xFF5B4636)),
     ReadingTheme.dark => (const Color(0xFF1E1E1E), const Color(0xFFDADADA)),
     ReadingTheme.amoled => (const Color(0xFF000000), const Color(0xFFC8C8C8)),
@@ -180,6 +208,8 @@ class SettingsStore extends ChangeNotifier with WidgetsBindingObserver {
 
   ThemeData get appTheme {
     switch (active) {
+      case ReadingTheme.original:
+        return _build(systemDark ? Brightness.dark : Brightness.light, Colors.blueGrey);
       case ReadingTheme.light:
         return _build(Brightness.light, Colors.indigo);
       case ReadingTheme.sepia:
@@ -199,6 +229,8 @@ class SettingsStore extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Color of the area around the pages.
   Color get canvasColor => switch (active) {
+    // Neutral gray, like a browser's PDF viewer.
+    ReadingTheme.original => systemDark ? const Color(0xFF3A3D40) : const Color(0xFFD5D7DA),
     ReadingTheme.light => const Color(0xFFE6E6E6),
     ReadingTheme.sepia => const Color(0xFFE4D9C0),
     ReadingTheme.dark => const Color(0xFF121212),

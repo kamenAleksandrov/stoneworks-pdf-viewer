@@ -55,6 +55,8 @@ class Book {
     this.position,
     this.coverPage = 0,
     this.coverImage,
+    this.rotation = 0,
+    this.sourcePath,
     this.libraryId = '',
     Set<String>? collections,
     List<Bookmark>? bookmarks,
@@ -87,6 +89,12 @@ class Book {
   /// folder ([coverImage], takes precedence).
   int coverPage;
   String? coverImage;
+
+  /// Quarter turns clockwise the pages are shown at (0..3).
+  int rotation;
+
+  /// Where the PDF came from, if [path] is a copy kept in the app.
+  String? sourcePath;
 
   /// The [Library] the book is in (each book is in exactly one).
   String libraryId;
@@ -121,6 +129,8 @@ class Book {
     'bookmarks': bookmarks.map((b) => b.toJson()).toList(),
     'position': position,
     'coverPage': coverPage,
+    'rotation': rotation,
+    'sourcePath': sourcePath,
     'coverImage': coverImage,
     'library': libraryId,
   };
@@ -140,6 +150,8 @@ class Book {
     finished: j['finished'] as bool? ?? false,
     position: j['position'] as int?,
     coverPage: j['coverPage'] as int? ?? 0,
+    rotation: (j['rotation'] as int? ?? 0) % 4,
+    sourcePath: j['sourcePath'] as String?,
     coverImage: j['coverImage'] as String?,
     libraryId: j['library'] as String? ?? '',
     collections: ((j['collections'] as List?) ?? []).cast<String>().toSet(),

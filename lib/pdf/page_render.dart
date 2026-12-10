@@ -6,6 +6,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/painting.dart';
 import 'package:pdfrx/pdfrx.dart';
 
+import 'cutouts.dart';
+
 const fullPage = Rect.fromLTRB(0, 0, 1, 1);
 
 /// Renders [crop] (normalized 0..1 page rect) of [page] at [widthPx] pixels wide.
@@ -13,7 +15,8 @@ const fullPage = Rect.fromLTRB(0, 0, 1, 1);
 /// With [colors] = (background, text) the page is recolored: white maps to the
 /// background, black to the text color, and hues are kept so colored text and
 /// links stay recognisable. [images] (normalized page rects of image objects)
-/// that look like art keep their original colors; see [_recolor].
+/// that look like art keep their original colors; see [_recolor]. [cutouts]
+/// (art with transparency) is laid over the recolored page as it is.
 Future<ui.Image?> renderPage(
   PdfPage page, {
   required int widthPx,
@@ -21,6 +24,7 @@ Future<ui.Image?> renderPage(
   (Color, Color)? colors,
   List<Rect> images = const [],
   List<Rect> text = const [],
+  PageCutouts? cutouts,
   PdfPageRenderCancellationToken? cancel,
 }) async {
   final fullW = widthPx / crop.width;
@@ -69,7 +73,14 @@ Future<ui.Image?> renderPage(
       }
       final src = Uint8List.fromList(img.pixels);
       final bg = colors.$1.toARGB32(), fg = colors.$2.toARGB32();
-      pixels = await Isolate.run(() => _recolor(src, w, hh, bg, fg, keepPx, textPx));
+      final layer = await cutouts?.render(x: x, y: y, width: w, height: hh, fullWidth: fullW, fullHeight: fullH);
+      pixels = await Isolate.run(() {
+        if (layer == null) return _recolor(src, w, hh, bg, fg, keepPx, textPx);
+        // Recolor the page as it is without the cut-outs, then put them back.
+        final out = _recolor(withoutCutouts(src, w, layer), w, hh, bg, fg, keepPx, textPx);
+        placeCutouts(out, src, w, layer);
+        return out;
+      });
       format = ui.PixelFormat.rgba8888;
     }
   } finally {

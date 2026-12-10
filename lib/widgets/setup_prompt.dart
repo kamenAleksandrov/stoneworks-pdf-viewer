@@ -3,16 +3,18 @@ import 'package:flutter/material.dart';
 import '../library_search.dart';
 import '../library_store.dart';
 import '../settings.dart';
+import 'display_settings.dart';
 
 /// Bump when the questions change, so everyone sees the new ones once.
-const setupQuestionsVersion = 1;
+const setupQuestionsVersion = 2;
 
 /// Asks the first-start questions once (also after an update that adds new
 /// ones). Everything can be changed later in Settings.
 Future<void> showSetupPromptIfNeeded(BuildContext context) async {
   if (settings.setupVersion >= setupQuestionsVersion) return;
   var keepCopies = settings.keepCopies;
-  var prepareSearch = true;
+  // Only suggested the first time: later on, keep what the user chose.
+  var prepareSearch = settings.setupVersion == 0 || settings.prepareSearch;
   final hasBooks = library.books.isNotEmpty;
   final ok = await showDialog<bool>(
     context: context,
@@ -32,7 +34,33 @@ Future<void> showSetupPromptIfNeeded(BuildContext context) async {
                   padding: EdgeInsets.symmetric(horizontal: 16),
                   child: Text('A couple of choices before you start. You can change them any time in Settings.'),
                 ),
-                const SizedBox(height: 8),
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(16, 16, 16, 4),
+                  child: Text('Which colors do you want to read in?', style: TextStyle(fontWeight: FontWeight.w600)),
+                ),
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(16, 0, 16, 10),
+                  child: Text(
+                    '“Original” shows PDFs as they are. The others change the paper and text colors '
+                    'and leave pictures alone.',
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  // Applied right away, so the app around the dialog is the preview.
+                  child: ThemeSwatches(
+                    selected: settings.active,
+                    onPick: (t) => setState(
+                      () => settings.update(
+                        (s) => s
+                          ..theme = t
+                          ..followSystem = false,
+                        affectsRendering: true,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
                 SwitchListTile(
                   secondary: const Icon(Icons.manage_search),
                   title: const Text('Search inside all books'),

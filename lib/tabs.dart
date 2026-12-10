@@ -62,6 +62,26 @@ class TabsController extends ChangeNotifier {
     c.showSearchResult(query, page, nth, record: existing >= 0);
   }
 
+  ReaderController? tabOf(Book book) => tabs.where((t) => t.book.id == book.id).firstOrNull;
+
+  /// Runs [change], which replaces [book]'s file, with the book's tab (if
+  /// any) closed around it; the tab then shows the new file at the same place.
+  Future<T> reloadAround<T>(Book book, Future<T> Function() change) async {
+    final i = tabs.indexWhere((t) => t.book.id == book.id);
+    if (i < 0) return change();
+    final old = tabs[i];
+    final fresh = ReaderController(book);
+    tabs[i] = fresh;
+    old.close();
+    notifyListeners();
+    await old.released;
+    try {
+      return await change();
+    } finally {
+      fresh.open();
+    }
+  }
+
   void activate(int index) {
     active = index.clamp(-1, tabs.length - 1);
     notifyListeners();

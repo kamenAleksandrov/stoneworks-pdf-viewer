@@ -18,8 +18,6 @@ import 'settings_screen.dart';
 import 'storage.dart';
 import 'tabs.dart';
 
-final navigatorKey = GlobalKey<NavigatorState>();
-
 Future<void> main(List<String> args) async {
   final files = [
     for (final a in args)
@@ -27,7 +25,7 @@ Future<void> main(List<String> args) async {
   ];
   // Windows: if the app is already open, give it the files and quit
   // (before this window is ever shown).
-  if (devDataDir == null && await forwardToRunningInstance(files)) exit(0);
+  if (singleInstance && await forwardToRunningInstance(files)) exit(0);
 
   WidgetsFlutterBinding.ensureInitialized();
   await pdfrxFlutterInitialize(dismissPdfiumWasmWarnings: true);
@@ -42,20 +40,25 @@ Future<void> main(List<String> args) async {
   runApp(const PdfReaderApp());
   tabs.restore();
 
-  // "Open with…" / double-click passes the file path as an argument.
-  for (final f in files) {
-    await openExternalPath(f);
-  }
-  if (Platform.isWindows && devDataDir == null) {
-    registerFileAssociation(
-      icon: PdfFileIcon.values.asNameMap()[settings.pdfFileIcon] ?? PdfFileIcon.pdf,
-    );
+  // Listen before opening our own files: that may wait for an answer.
+  if (singleInstance) {
     unawaited(
       listenForOtherInstances((paths) async {
         for (final f in paths) {
           await openExternalPath(f);
         }
       }),
+    );
+  }
+  // "Open with…" / double-click passes the file path as an argument.
+  unawaited(() async {
+    for (final f in files) {
+      await openExternalPath(f);
+    }
+  }());
+  if (Platform.isWindows && devDataDir == null) {
+    registerFileAssociation(
+      icon: PdfFileIcon.values.asNameMap()[settings.pdfFileIcon] ?? PdfFileIcon.pdf,
     );
   }
   unawaited(AndroidOpenWith.init());

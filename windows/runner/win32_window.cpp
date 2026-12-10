@@ -150,7 +150,16 @@ bool Win32Window::Create(const std::wstring& title,
 }
 
 bool Win32Window::Show() {
-  return ShowWindow(window_handle_, SW_SHOWNORMAL);
+  bool was_visible = ShowWindow(window_handle_, SW_SHOWNORMAL);
+  // The window appears a moment after launch (first frame), so ask for the
+  // foreground explicitly: opening a PDF should always show the app.
+  if (!SetForegroundWindow(window_handle_)) {
+    // Focus refused: at least put the window on top of the others.
+    const UINT flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+    SetWindowPos(window_handle_, HWND_TOPMOST, 0, 0, 0, 0, flags);
+    SetWindowPos(window_handle_, HWND_NOTOPMOST, 0, 0, 0, 0, flags);
+  }
+  return was_visible;
 }
 
 // static

@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'library/file_drop.dart';
 import 'library/library_screen.dart';
 import 'library_store.dart';
+import 'platform/external_open.dart';
 import 'reader/reader_screen.dart';
 import 'settings.dart';
 import 'tabs.dart';
@@ -139,7 +140,11 @@ class _HomeShellState extends State<HomeShell> {
       await library_(paths, position);
       return;
     }
-    final books = await library.importPaths(paths);
+    final folders = paths.where((f) => Directory(f).existsSync()).toList();
+    for (final f in paths.where((f) => !folders.contains(f) && f.toLowerCase().endsWith('.pdf')).take(10)) {
+      await openExternalPath(f);
+    }
+    final books = await library.importPaths(folders);
     for (final b in books.take(10)) {
       tabs.open(b);
     }

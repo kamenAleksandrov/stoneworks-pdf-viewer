@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 import '../file_access.dart';
 import '../library_store.dart';
 import '../models.dart';
+import '../platform/external_open.dart';
 import '../reader/reader_screen.dart';
 import '../settings.dart';
 import '../settings_screen.dart';
@@ -512,6 +513,12 @@ class _LibraryScreenState extends State<LibraryScreen> {
   Future<void> _addFiles() async {
     final paths = await pickPdfFiles(context);
     if (paths.isEmpty) return;
+    if (paths.length == 1) {
+      // One file: open it, like double-clicking it would.
+      final book = await openExternalPath(paths.single);
+      if (book != null) _intoThisLibrary([book]);
+      return;
+    }
     await _run(() async {
       Book? last;
       final added = <Book>[];
@@ -520,11 +527,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
         if (last != null) added.add(last);
       }
       _intoThisLibrary(added);
-      if (paths.length == 1 && last != null) {
-        openBook(last);
-        return null;
-      }
-      return 'Added ${paths.length} file${paths.length == 1 ? '' : 's'}';
+      return 'Added ${paths.length} files';
     });
   }
 

@@ -36,7 +36,38 @@ List<double> _worker(_Req req) {
   final pdf = pdfiumLib(req.libPath);
   final page = pdf.FPDF_LoadPage(Pointer.fromAddress(req.doc), req.pageIndex);
   if (page.address == 0) return const [];
-  final out = <double>[];
+  try {
+    return [
+      for (final o in pageLeaves(pdf, page))
+        if (o.isImage && o.big) ...[o.rect.left, o.rect.top, o.rect.right, o.rect.bottom],
+    ];
+  } finally {
+    pdf.FPDF_ClosePage(page);
+  }
+}
+
+/// An object that draws something itself (not a form XObject, whose children
+/// are listed instead).
+class PageLeaf {
+  PageLeaf(this.object, this.type, this.rect);
+  final pdfium_bindings.FPDF_PAGEOBJECT object;
+  final int type;
+
+  /// Normalized to 0..1 of the page (top-left origin). Only known for images
+  /// and text.
+  final Rect rect;
+
+  bool get isImage => type == pdfium_bindings.FPDF_PAGEOBJ_IMAGE;
+  bool get isText => type == pdfium_bindings.FPDF_PAGEOBJ_TEXT;
+
+  /// Not a tiny icon or bullet.
+  bool get big => rect.width * rect.height >= 0.0004;
+}
+
+/// Everything drawn on [page], always in the same order. For use on pdfrx's
+/// worker isolate only.
+List<PageLeaf> pageLeaves(pdfium_bindings.PDFium pdf, pdfium_bindings.FPDF_PAGE page) {
+  final out = <PageLeaf>[];
   final arena = Arena();
   try {
     final l = arena<Float>(), b = arena<Float>(), r = arena<Float>(), t = arena<Float>();
@@ -44,16 +75,24 @@ List<double> _worker(_Req req) {
     final m = arena<pdfium_bindings.FS_MATRIX>();
     const size = 100000; // virtual device size used for normalization
 
-    (double, double) toNorm(double x, double y) {
+    Offset toNorm(double x, double y) {
       pdf.FPDF_PageToDevice(page, 0, 0, size, size, 0, x, y, dx, dy);
-      return (dx.value / size, dy.value / size);
+      return Offset(dx.value / size, dy.value / size);
     }
 
-    void addRect(double x0, double y0, double x1, double y1) {
-      final a = toNorm(x0, y0), c = toNorm(x1, y1);
-      final rect = Rect.fromPoints(Offset(a.$1, a.$2), Offset(c.$1, c.$2));
-      if (rect.width * rect.height < 0.0004) return; // ignore tiny icons/bullets
-      out.addAll([rect.left, rect.top, rect.right, rect.bottom]);
+    Rect boundsOf(pdfium_bindings.FPDF_PAGEOBJECT obj, List<double> mat) {
+      if (pdf.FPDFPageObj_GetBounds(obj, l, b, r, t) == 0) return Rect.zero;
+      final pts = [
+        _apply(mat, l.value, b.value),
+        _apply(mat, r.value, t.value),
+        _apply(mat, l.value, t.value),
+        _apply(mat, r.value, b.value),
+      ];
+      final xs = pts.map((e) => e.$1), ys = pts.map((e) => e.$2);
+      return Rect.fromPoints(
+        toNorm(xs.reduce(_min), ys.reduce(_min)),
+        toNorm(xs.reduce(_max), ys.reduce(_max)),
+      );
     }
 
     // Walk objects, recursing into form XObjects whose children report
@@ -63,20 +102,16 @@ List<double> _worker(_Req req) {
         final obj = get(i);
         if (obj.address == 0) continue;
         final type = pdf.FPDFPageObj_GetType(obj);
-        if (type == pdfium_bindings.FPDF_PAGEOBJ_IMAGE) {
-          if (pdf.FPDFPageObj_GetBounds(obj, l, b, r, t) == 0) continue;
-          final pts = [
-            _apply(mat, l.value, b.value),
-            _apply(mat, r.value, t.value),
-            _apply(mat, l.value, t.value),
-            _apply(mat, r.value, b.value),
-          ];
-          final xs = pts.map((e) => e.$1), ys = pts.map((e) => e.$2);
-          addRect(xs.reduce(_min), ys.reduce(_min), xs.reduce(_max), ys.reduce(_max));
-        } else if (type == pdfium_bindings.FPDF_PAGEOBJ_FORM && depth < 6) {
-          if (pdf.FPDFPageObj_GetMatrix(obj, m) == 0) continue;
+        if (type == pdfium_bindings.FPDF_PAGEOBJ_FORM) {
+          if (depth >= 6 || pdf.FPDFPageObj_GetMatrix(obj, m) == 0) {
+            out.add(PageLeaf(obj, type, Rect.zero));
+            continue;
+          }
           final fm = [m.ref.a, m.ref.b, m.ref.c, m.ref.d, m.ref.e, m.ref.f];
           walk(pdf.FPDFFormObj_CountObjects(obj), (j) => pdf.FPDFFormObj_GetObject(obj, j), _mul(fm, mat), depth + 1);
+        } else {
+          final measured = type == pdfium_bindings.FPDF_PAGEOBJ_IMAGE || type == pdfium_bindings.FPDF_PAGEOBJ_TEXT;
+          out.add(PageLeaf(obj, type, measured ? boundsOf(obj, mat) : Rect.zero));
         }
       }
     }
@@ -84,7 +119,6 @@ List<double> _worker(_Req req) {
     walk(pdf.FPDFPage_CountObjects(page), (i) => pdf.FPDFPage_GetObject(page, i), const [1, 0, 0, 1, 0, 0], 0);
   } finally {
     arena.releaseAll();
-    pdf.FPDF_ClosePage(page);
   }
   return out;
 }
